@@ -36,6 +36,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
   final _picker = ImagePicker();
   XFile? _productImage;
   String _language = 'فارسی';
+  bool _englishUI = false;
+  String t(String fa, String en) => _englishUI ? en : fa;
   String _format = '16:9';
   String _duration = '8';
   bool _isPreparing = false;
@@ -156,21 +158,33 @@ class _StudioHomePageState extends State<StudioHomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('AI Ad Studio'), centerTitle: true),
-      body: SafeArea(
+      body: Directionality(
+        textDirection: _englishUI ? TextDirection.ltr : TextDirection.rtl,
+        child: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const Text('ساخت ویدئوی تبلیغاتی با هوش مصنوعی',
+            Text(t('ساخت ویدئوی تبلیغاتی با هوش مصنوعی', 'Create AI Advertising Video'),
               textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            const Text('متن یا عکس محصولت را وارد کن و ویدئوی تبلیغاتی بساز.', textAlign: TextAlign.center),
+            Text(t('متن یا عکس محصولت را وارد کن و ویدئوی تبلیغاتی بساز.', 'Enter a prompt or product photo to create an ad video.'), textAlign: TextAlign.center),
             const SizedBox(height: 22),
             const SizedBox(height: 18),
+            DropdownButtonFormField<bool>(
+              value: _englishUI,
+              decoration: InputDecoration(labelText: t('زبان محیط برنامه', 'App language')),
+              items: [
+                DropdownMenuItem(value: false, child: Text('فارسی')),
+                DropdownMenuItem(value: true, child: Text('English')),
+              ],
+              onChanged: _isPreparing ? null : (v) => setState(() => _englishUI = v ?? false),
+            ),
+            const SizedBox(height: 14),
             TextField(
               controller: _promptController, minLines: 4, maxLines: 6,
               decoration: const InputDecoration(
-                labelText: 'توضیحات تبلیغ',
-                hintText: 'مثلاً یک تبلیغ حرفه‌ای برای معرفی محصول من بساز...',
+                labelText: t('توضیحات تبلیغ', 'Ad description'),
+                hintText: t('مثلاً یک تبلیغ حرفه‌ای برای معرفی محصول من بساز...', 'For example, create a professional ad for my product...'),
                 alignLabelWithHint: true,
               ),
             ),
@@ -178,7 +192,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             OutlinedButton.icon(
               onPressed: _isPreparing ? null : _chooseImage,
               icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(_productImage == null ? 'انتخاب عکس محصول' : 'تغییر عکس محصول'),
+              label: Text(_productImage == null ? t('انتخاب عکس محصول', 'Choose product photo') : t('تغییر عکس محصول', 'Change product photo')),
             ),
             if (_productImage != null) ...[
               const SizedBox(height: 10),
@@ -188,7 +202,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 18),
             DropdownButtonFormField<String>(
               value: _language,
-              decoration: const InputDecoration(labelText: 'زبان تبلیغ'),
+              decoration: InputDecoration(labelText: t('زبان تبلیغ', 'Ad language')),
               items: const [
                 DropdownMenuItem(value: 'فارسی', child: Text('فارسی')),
                 DropdownMenuItem(value: 'English', child: Text('English')),
@@ -198,21 +212,21 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               value: _format,
-              decoration: const InputDecoration(labelText: 'قالب ویدئو'),
+              decoration: InputDecoration(labelText: t('قالب ویدئو', 'Video format')),
               items: const [
-                DropdownMenuItem(value: '16:9', child: Text('YouTube افقی (16:9)')),
-                DropdownMenuItem(value: '9:16', child: Text('Shorts عمودی (9:16)')),
+                DropdownMenuItem(value: '16:9', child: Text(t('YouTube افقی (16:9)', 'YouTube Landscape (16:9)'))),
+                DropdownMenuItem(value: '9:16', child: Text(t('Shorts عمودی (9:16)', 'Shorts Vertical (9:16)'))),
               ],
               onChanged: _isPreparing ? null : (v) => setState(() => _format = v ?? '16:9'),
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               value: _duration,
-              decoration: const InputDecoration(labelText: 'مدت کلیپ (نسخه رایگان)'),
+              decoration: InputDecoration(labelText: t('مدت کلیپ (نسخه رایگان)', 'Clip duration (free version)')),
               items: const [
-                DropdownMenuItem(value: '4', child: Text('۴ ثانیه')),
-                DropdownMenuItem(value: '8', child: Text('۸ ثانیه')),
-                DropdownMenuItem(value: '12', child: Text('۱۲ ثانیه')),
+                DropdownMenuItem(value: '4', child: Text(t('۴ ثانیه', '4 seconds'))),
+                DropdownMenuItem(value: '8', child: Text(t('۸ ثانیه', '8 seconds'))),
+                DropdownMenuItem(value: '12', child: Text(t('۱۲ ثانیه', '12 seconds'))),
               ],
               onChanged: _isPreparing ? null : (v) => setState(() => _duration = v ?? '8'),
             ),
@@ -222,7 +236,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
               icon: _isPreparing
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.auto_awesome),
-              label: Text(_isPreparing ? 'در حال ساخت...' : 'ساخت ویدئو با هوش مصنوعی'),
+              label: Text(_isPreparing ? t('در حال ساخت...', 'Generating...') : t('ساخت ویدئو با هوش مصنوعی', 'Generate AI video')),
             ),
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -233,14 +247,15 @@ class _StudioHomePageState extends State<StudioHomePage> {
               FilledButton.tonalIcon(
                 onPressed: _openVideo,
                 icon: const Icon(Icons.play_circle_outline),
-                label: const Text('مشاهده ویدئوی ساخته‌شده'),
+                label: Text(t('مشاهده ویدئوی ساخته‌شده', 'View generated video')),
               ),
             ],
             const SizedBox(height: 12),
-            const Text('مدل رایگان فعلی کلیپ‌های کوتاه ۴ تا ۱۲ ثانیه‌ای با کیفیت 720p می‌سازد. ساخت تبلیغ ۶۰ ثانیه‌ای به ترکیب چند کلیپ نیاز دارد.',
+            Text(t('مدل رایگان فعلی کلیپ‌های کوتاه ۴ تا ۱۲ ثانیه‌ای با کیفیت 720p می‌سازد. ساخت تبلیغ ۶۰ ثانیه‌ای به ترکیب چند کلیپ نیاز دارد.', 'The current free model creates short 4–12 second clips at 720p. A 60-second ad requires combining multiple clips.'),
               textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey)),
           ],
         ),
+      ),
       ),
     );
   }
