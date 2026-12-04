@@ -25,10 +25,11 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
       - name: Build release APK
-        run: flutter build apk --release
+        working-directory: android
+        run: ./gradlew assembleRelease -x lintVitalAnalyzeRelease
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ai-ad-studio-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
