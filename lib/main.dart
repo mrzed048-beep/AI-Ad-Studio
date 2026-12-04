@@ -182,7 +182,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 14),
             TextField(
               controller: _promptController, minLines: 4, maxLines: 6,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: t('توضیحات تبلیغ', 'Ad description'),
                 hintText: t('مثلاً یک تبلیغ حرفه‌ای برای معرفی محصول من بساز...', 'For example, create a professional ad for my product...'),
                 alignLabelWithHint: true,
@@ -213,7 +213,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             DropdownButtonFormField<String>(
               value: _format,
               decoration: InputDecoration(labelText: t('قالب ویدئو', 'Video format')),
-              items: const [
+              items: [
                 DropdownMenuItem(value: '16:9', child: Text(t('YouTube افقی (16:9)', 'YouTube Landscape (16:9)'))),
                 DropdownMenuItem(value: '9:16', child: Text(t('Shorts عمودی (9:16)', 'Shorts Vertical (9:16)'))),
               ],
@@ -223,7 +223,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             DropdownButtonFormField<String>(
               value: _duration,
               decoration: InputDecoration(labelText: t('مدت کلیپ (نسخه رایگان)', 'Clip duration (free version)')),
-              items: const [
+              items: [
                 DropdownMenuItem(value: '4', child: Text(t('۴ ثانیه', '4 seconds'))),
                 DropdownMenuItem(value: '8', child: Text(t('۸ ثانیه', '8 seconds'))),
                 DropdownMenuItem(value: '12', child: Text(t('۱۲ ثانیه', '12 seconds'))),
