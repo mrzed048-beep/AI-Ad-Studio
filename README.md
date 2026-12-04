@@ -1,17 +1,22 @@
 # AI Ad Studio
 
-An Android app project for creating YouTube advertising videos with AI.
+اپلیکیشن اندرویدی ساخت کلیپ تبلیغاتی با هوش مصنوعی (فارسی و انگلیسی).
 
-## Current status
+## دریافت نسخه اندروید (APK)
 
-This repository is connected and ready for the project source files. The Android app source and AI video-generation backend have not yet been added, so no installable APK can be built yet.
+**[برای دریافت آخرین نسخه، اینجا بزنید](https://github.com/mrzed048-beep/AI-Ad-Studio/actions/runs/47413904583)**
 
-## Planned MVP
+در صفحه بازشده، پس از پایان ساخت موفق، از بخش **Artifacts** فایل `ai-ad-studio-android-apk` را دانلود کنید. فایل دانلودی ZIP است و APK داخل آن قرار دارد.
 
-- Android app
-- Persian and English prompts
-- Product photo or text prompt input
-- YouTube landscape (16:9) and Shorts vertical (9:16) output
-- 60-second target video length
+## امکانات فعلی
 
-The next step is to add the Flutter application source and configure the cloud Android build.
+- نوشتن توضیح تبلیغ یا انتخاب عکس محصول
+- انتخاب زبان فارسی یا انگلیسی
+- خروجی افقی YouTube (16:9) یا عمودی Shorts (9:16)
+- ساخت کلیپ ۴ تا ۱۲ ثانیه‌ای با کیفیت 720p از طریق Agnes AI
+
+> ساخت تبلیغ ۶۰ ثانیه‌ای، تدوین چند کلیپ، صداگذاری و زیرنویس خودکار هنوز در نسخه فعلی تکمیل نشده‌اند.
+
+## Backend
+
+درخواست‌های تولید و بررسی وضعیت ویدئو از طریق Cloudflare Worker به Agnes AI ارسال می‌شوند.
