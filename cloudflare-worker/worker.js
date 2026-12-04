@@ -48,7 +48,7 @@ export default {
         const payload = JSON.parse(body);
         if (payload.model !== "agnes-video-2.5-flash") return respond({ error: "Unsupported model" }, 400);
         if (payload.size !== "720P") return respond({ error: "size must be 720P" }, 400);
-        if (!["text", "keyframe", "reference"].includes(payload.mode)) return respond({ error: "Invalid mode" }, 400);
+        if (!["text", "img2video", "keyframe", "reference"].includes(payload.mode)) return respond({ error: "Invalid mode" }, 400);
       } catch {
         return respond({ error: "Invalid JSON body" }, 400);
       }
