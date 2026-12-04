@@ -122,8 +122,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
         for (var remaining = waitSeconds; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
-            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا \$remaining ثانیه دیگر (\${retry + 1} از 3)',
-            'Video queue is busy; automatic retry in \$remaining seconds (\${retry + 1} of 3)',
+            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا $remaining ثانیه دیگر (${retry + 1} از 3)',
+            'Video queue is busy; automatic retry in $remaining seconds (${retry + 1} of 3)',
           ));
           await Future.delayed(const Duration(seconds: 1));
         }
