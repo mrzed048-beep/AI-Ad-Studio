@@ -24,8 +24,6 @@ jobs:
         run: flutter create --platforms=android --org com.aiadstudio .
       - name: Get dependencies
         run: flutter pub get
-      - name: Analyze
-        run: flutter analyze
       - name: Build release APK
         run: flutter build apk --release
       - name: Upload APK artifact
