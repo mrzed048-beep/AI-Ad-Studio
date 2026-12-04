@@ -25,19 +25,7 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
       - name: Build release APK
-        run: |
-          cat > /tmp/disable-lint.init.gradle <<'EOF'
-          allprojects {
-            tasks.configureEach {
-              if (name.startsWith("lintVital")) {
-                enabled = false
-              }
-            }
-          }
-          EOF
-          flutter build apk --release
-        env:
-          GRADLE_OPTS: "-I /tmp/disable-lint.init.gradle"
+        run: flutter build apk --release
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
