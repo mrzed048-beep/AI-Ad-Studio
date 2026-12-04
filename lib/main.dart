@@ -96,15 +96,37 @@ class _StudioHomePageState extends State<StudioHomePage> {
         body['first_frame'] = base64Encode(bytes);
       }
 
-      final createResponse = await http.post(
-        Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      ).timeout(const Duration(seconds: 60));
+      late http.Response createResponse;
+      late Map<String, dynamic> createData;
+      for (var retry = 0; retry <= 3; retry++) {
+        createResponse = await http.post(
+          Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        ).timeout(const Duration(seconds: 60));
 
-      final createData = jsonDecode(createResponse.body) as Map<String, dynamic>;
-      if (createResponse.statusCode < 200 || createResponse.statusCode >= 300) {
-        throw Exception(_apiError(createData, createResponse.statusCode));
+        final decoded = jsonDecode(createResponse.body);
+        createData = decoded is Map<String, dynamic>
+            ? decoded
+            : <String, dynamic>{'message': decoded.toString()};
+
+        if (createResponse.statusCode >= 200 && createResponse.statusCode < 300) {
+          break;
+        }
+
+        if (!_isQueueFull(createData, createResponse.statusCode) || retry == 3) {
+          throw Exception(_apiError(createData, createResponse.statusCode));
+        }
+
+        final waitSeconds = 20 * (retry + 1);
+        for (var remaining = waitSeconds; remaining > 0; remaining--) {
+          if (!mounted) return;
+          setState(() => _status = t(
+            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا \$remaining ثانیه دیگر (\${retry + 1} از 3)',
+            'Video queue is busy; automatic retry in \$remaining seconds (\${retry + 1} of 3)',
+          ));
+          await Future.delayed(const Duration(seconds: 1));
+        }
       }
 
       final videoId = (createData['video_id'] ?? createData['id'] ?? createData['task_id'])?.toString();
@@ -143,6 +165,17 @@ class _StudioHomePageState extends State<StudioHomePage> {
     } finally {
       if (mounted) setState(() => _isPreparing = false);
     }
+  }
+
+  bool _isQueueFull(Map<String, dynamic> data, int code) {
+    final message = jsonEncode(data).toLowerCase();
+    return code == 429 ||
+        message.contains('queue_full') ||
+        (message.contains('queue') &&
+            (message.contains('full') || message.contains('busy'))) ||
+        message.contains('too many requests') ||
+        message.contains('server overloaded') ||
+        message.contains('capacity_exceeded');
   }
 
   String _apiError(Map<String, dynamic> data, int code) {
