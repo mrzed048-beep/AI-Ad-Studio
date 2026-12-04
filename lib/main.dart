@@ -52,14 +52,14 @@ class _StudioHomePageState extends State<StudioHomePage> {
   Future<void> _startAdCreation() async {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty && _productImage == null) {
-      _message('توضیح تبلیغ را بنویسید یا عکس محصول را انتخاب کنید.');
+      _message(t('توضیح تبلیغ را بنویسید یا عکس محصول را انتخاب کنید.', 'Enter an ad description or choose a product photo.'));
       return;
     }
 
     setState(() {
       _isPreparing = true;
       _videoUrl = null;
-      _status = 'در حال ارسال درخواست به Agnes AI...';
+      _status = t('در حال ارسال درخواست به Agnes AI...', 'Sending request to Agnes AI...');
     });
 
     try {
@@ -70,10 +70,11 @@ class _StudioHomePageState extends State<StudioHomePage> {
       final body = <String, dynamic>{
         'model': 'agnes-video-2.5-flash',
         'prompt': fullPrompt,
-        'mode': _productImage == null ? 'text' : 'img2video',
+        'mode': _productImage == null ? 'text' : 'keyframe',
         'seconds': _duration,
         'size': '720P',
         'aspect_ratio': _format,
+        'n': 1,
       };
 
       if (_productImage != null) {
@@ -94,13 +95,13 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
       final videoId = (createData['video_id'] ?? createData['id'] ?? createData['task_id'])?.toString();
       if (videoId == null || videoId.isEmpty) {
-        throw Exception('شناسه ویدئو از سرویس دریافت نشد.');
+        throw Exception(t('شناسه ویدئو از سرویس دریافت نشد.', 'The service did not return a video ID.'));
       }
 
       final model = 'agnes-video-2.5-flash';
-      for (var attempt = 0; attempt < 90; attempt++) {
+      for (var attempt = 0; attempt < 180; attempt++) {
         if (!mounted) return;
-        setState(() => _status = 'در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)');
+        setState(() => _status = t('در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)', 'Generating video... (about ${attempt * 5} seconds)'));
         await Future.delayed(const Duration(seconds: 5));
         final pollResponse = await http.get(
           Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
@@ -111,16 +112,16 @@ class _StudioHomePageState extends State<StudioHomePage> {
         }
         final status = (pollData['status'] ?? '').toString().toLowerCase();
         if (status == 'completed') {
-          final url = pollData['url']?.toString();
-          if (url == null || url.isEmpty) throw Exception('ویدئو ساخته شد اما لینک خروجی دریافت نشد.');
-          if (mounted) setState(() { _videoUrl = url; _status = 'ویدئو آماده است.'; });
+          final url = (pollData['url'] ?? pollData['video_url'])?.toString();
+          if (url == null || url.isEmpty) throw Exception(t('ویدئو ساخته شد اما لینک خروجی دریافت نشد.', 'The video was created but no output link was returned.'));
+          if (mounted) setState(() { _videoUrl = url; _status = t('ویدئو آماده است.', 'Video is ready.'); });
           return;
         }
         if (status == 'failed') {
-          throw Exception(pollData['error']?.toString() ?? 'ساخت ویدئو ناموفق بود.');
+          throw Exception(pollData['error']?.toString() ?? t('ساخت ویدئو ناموفق بود.', 'Video generation failed.'));
         }
       }
-      throw Exception('ساخت ویدئو بیش از حد طول کشید. بعداً دوباره وضعیت را بررسی کنید.');
+      throw Exception(t('ساخت ویدئو بیش از حد طول کشید. بعداً دوباره وضعیت را بررسی کنید.', 'Video generation timed out. Please try again later.'));
     } catch (e) {
       if (mounted) {
         setState(() => _status = 'خطا: ${e.toString().replaceFirst('Exception: ', '')}');
