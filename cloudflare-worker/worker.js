@@ -18,6 +18,9 @@ export default {
     }
 
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/") {
+      return respond({ status: "ok", service: "AI Ad Studio API", endpoints: { create: "POST /v1/videos", status: "GET /agnesapi?video_id=...&model_name=agnes-video-2.5-flash" } });
+    }
     let upstream;
 
     if (request.method === "POST" && url.pathname === "/v1/videos") {
