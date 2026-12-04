@@ -4,7 +4,7 @@
 
 ## دریافت نسخه اندروید (APK)
 
-**[برای دریافت آخرین نسخه، اینجا بزنید](https://github.com/mrzed048-beep/AI-Ad-Studio/actions/runs/47413904583)**
+**[برای دریافت آخرین نسخه، اینجا بزنید](https://github.com/mrzed048-beep/AI-Ad-Studio/actions/runs/47415427285)**
 
 در صفحه بازشده، پس از پایان ساخت موفق، از بخش **Artifacts** فایل `ai-ad-studio-android-apk` را دانلود کنید. فایل دانلودی ZIP است و APK داخل آن قرار دارد.
 
