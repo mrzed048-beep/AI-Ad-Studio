@@ -28,7 +28,7 @@ jobs:
           from pathlib import Path
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
-          permission = '    <uses-permission android:name="android.permission.INTERNET" />\\n'
+          permission = '    <uses-permission android:name="android.permission.INTERNET" />\n'
           if 'android.permission.INTERNET' not in s:
               s = s.replace('    <application', permission + '    <application', 1)
               p.write_text(s)
@@ -42,5 +42,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ai-ad-studio-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: android/app/build/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
