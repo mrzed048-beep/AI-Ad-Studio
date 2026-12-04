@@ -49,6 +49,20 @@ class _StudioHomePageState extends State<StudioHomePage> {
     if (image != null && mounted) setState(() => _productImage = image);
   }
 
+  void _newProject() {
+    if (_isPreparing) return;
+    setState(() {
+      _promptController.clear();
+      _productImage = null;
+      _language = 'فارسی';
+      _format = '16:9';
+      _duration = '8';
+      _status = '';
+      _videoUrl = null;
+    });
+    _message(t('پروژه جدید آماده شد.', 'New project is ready.'));
+  }
+
   Future<void> _startAdCreation() async {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty && _productImage == null) {
@@ -170,6 +184,11 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 8),
             Text(t('متن یا عکس محصولت را وارد کن و ویدئوی تبلیغاتی بساز.', 'Enter a prompt or product photo to create an ad video.'), textAlign: TextAlign.center),
             const SizedBox(height: 22),
+            OutlinedButton.icon(
+              onPressed: _isPreparing ? null : _newProject,
+              icon: const Icon(Icons.add_circle_outline),
+              label: Text(t('پروژه جدید', 'New project')),
+            ),
             const SizedBox(height: 18),
             DropdownButtonFormField<bool>(
               value: _englishUI,
@@ -199,6 +218,15 @@ class _StudioHomePageState extends State<StudioHomePage> {
               const SizedBox(height: 10),
               ClipRRect(borderRadius: BorderRadius.circular(12),
                 child: Image.file(File(_productImage!.path), height: 180, fit: BoxFit.contain)),
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _isPreparing ? null : () => setState(() => _productImage = null),
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(t('پاک کردن تصویر', 'Remove image')),
+                ),
+              ),
             ],
             const SizedBox(height: 18),
             DropdownButtonFormField<String>(
@@ -213,10 +241,10 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               value: _format,
-              decoration: InputDecoration(labelText: t('قالب ویدئو', 'Video format')),
+              decoration: InputDecoration(labelText: t('نسبت تصویر خروجی', 'Output aspect ratio')),
               items: [
-                DropdownMenuItem(value: '16:9', child: Text(t('YouTube افقی (16:9)', 'YouTube Landscape (16:9)'))),
-                DropdownMenuItem(value: '9:16', child: Text(t('Shorts عمودی (9:16)', 'Shorts Vertical (9:16)'))),
+                DropdownMenuItem(value: '16:9', child: Text(t('افقی – YouTube (16:9)', 'Landscape – YouTube (16:9)'))),
+                DropdownMenuItem(value: '9:16', child: Text(t('عمودی – Shorts (9:16)', 'Portrait – Shorts (9:16)'))),
               ],
               onChanged: _isPreparing ? null : (v) => setState(() => _format = v ?? '16:9'),
             ),
