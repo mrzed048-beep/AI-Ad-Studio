@@ -33,14 +33,12 @@ class StudioHomePage extends StatefulWidget {
 
 class _StudioHomePageState extends State<StudioHomePage> {
   final _promptController = TextEditingController();
-  final _keyController = TextEditingController();
   final _picker = ImagePicker();
   XFile? _productImage;
   String _language = 'فارسی';
   String _format = '16:9';
   String _duration = '8';
   bool _isPreparing = false;
-  bool _hideKey = true;
   String _status = '';
   String? _videoUrl;
 
@@ -50,12 +48,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
   }
 
   Future<void> _startAdCreation() async {
-    final apiKey = _keyController.text.trim();
     final prompt = _promptController.text.trim();
-    if (apiKey.isEmpty) {
-      _message('ابتدا کلید API را وارد کنید.');
-      return;
-    }
     if (prompt.isEmpty && _productImage == null) {
       _message('توضیح تبلیغ را بنویسید یا عکس محصول را انتخاب کنید.');
       return;
@@ -87,11 +80,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
       }
 
       final createResponse = await http.post(
-        Uri.parse('https://apihub.agnes-ai.com/v1/videos'),
-        headers: {
-          'Authorization': 'Bearer $apiKey',
-          'Content-Type': 'application/json',
-        },
+        Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
+        headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
       ).timeout(const Duration(seconds: 60));
 
@@ -111,8 +101,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         setState(() => _status = 'در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)');
         await Future.delayed(const Duration(seconds: 5));
         final pollResponse = await http.get(
-          Uri.parse('https://apihub.agnes-ai.com/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
-          headers: {'Authorization': 'Bearer $apiKey'},
+          Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
         ).timeout(const Duration(seconds: 40));
         final pollData = jsonDecode(pollResponse.body) as Map<String, dynamic>;
         if (pollResponse.statusCode < 200 || pollResponse.statusCode >= 300) {
@@ -160,7 +149,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
   @override
   void dispose() {
     _promptController.dispose();
-    _keyController.dispose();
     super.dispose();
   }
 
@@ -177,23 +165,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
             const SizedBox(height: 8),
             const Text('متن یا عکس محصولت را وارد کن و ویدئوی تبلیغاتی بساز.', textAlign: TextAlign.center),
             const SizedBox(height: 22),
-            TextField(
-              controller: _keyController,
-              obscureText: _hideKey,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: 'کلید API اگنس',
-                hintText: 'کلید را اینجا وارد کن',
-                suffixIcon: IconButton(
-                  icon: Icon(_hideKey ? Icons.visibility : Icons.visibility_off),
-                  onPressed: () => setState(() => _hideKey = !_hideKey),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text('کلید فقط در حافظه همین صفحه می‌ماند و داخل APK ذخیره نمی‌شود. APK را با دیگران به اشتراک نگذار.',
-              style: TextStyle(fontSize: 12, color: Colors.grey)),
             const SizedBox(height: 18),
             TextField(
               controller: _promptController, minLines: 4, maxLines: 6,
