@@ -4,9 +4,9 @@
 
 ## دریافت نسخه اندروید (APK)
 
-**[دریافت بسته APK نسخه جدید (ZIP)](https://github.com/mrzed048-beep/AI-Ad-Studio/actions/runs/47426117470/artifacts/15891077026)**
+**[دانلود مستقیم فایل APK برای اندروید](https://github.com/mrzed048-beep/AI-Ad-Studio/releases/download/android-latest/app-release.apk)**
 
-این نسخه در آخرین اجرای موفق ساخت برنامه تولید شده است. لینک بالا بسته ZIP را دریافت می‌کند؛ فایل APK با نام `app-release.apk` داخل آن قرار دارد. پس از استخراج، APK را روی گوشی نصب کنید.
+با زدن لینک بالا، فایل APK مستقیماً دانلود می‌شود و نیازی به استخراج ZIP نیست. پس از دانلود، فایل را روی گوشی نصب کنید.
 
 [مشاهده جزئیات ساخت و نسخه‌های بعدی](https://github.com/mrzed048-beep/AI-Ad-Studio/actions/workflows/android-apk.yml)
 
