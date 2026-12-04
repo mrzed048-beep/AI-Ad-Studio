@@ -25,7 +25,7 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/v1/videos") {
       const length = Number(request.headers.get("content-length") || "0");
-      if (length > 1_000_000) return respond({ error: "Request too large" }, 413);
+      if (length > 5_000_000) return respond({ error: "Request too large" }, 413);
       upstream = new URL("https://apihub.agnes-ai.com/v1/videos");
     } else if (request.method === "GET" && url.pathname === "/agnesapi") {
       const videoId = url.searchParams.get("video_id");
@@ -47,11 +47,15 @@ export default {
     if (request.method === "POST") {
       headers["Content-Type"] = "application/json";
       body = await request.text();
+      if (new TextEncoder().encode(body).length > 5_000_000) return respond({ error: "Request too large" }, 413);
       try {
         const payload = JSON.parse(body);
         if (payload.model !== "agnes-video-2.5-flash") return respond({ error: "Unsupported model" }, 400);
         if (payload.size !== "720P") return respond({ error: "size must be 720P" }, 400);
-        if (!["text", "img2video", "keyframe", "reference"].includes(payload.mode)) return respond({ error: "Invalid mode" }, 400);
+        if (!["text", "keyframe", "reference"].includes(payload.mode)) return respond({ error: "Invalid mode" }, 400);
+        if (typeof payload.prompt !== "string" || !payload.prompt.trim() || payload.prompt.length > 5000) return respond({ error: "prompt is required and must be 5000 characters or fewer" }, 400);
+        if (payload.mode === "keyframe" && !payload.first_frame && !payload.last_frame) return respond({ error: "keyframe mode requires first_frame or last_frame" }, 400);
+        if (payload.mode === "reference" && !((Array.isArray(payload.images) && payload.images.length) || (Array.isArray(payload.audios) && payload.audios.length))) return respond({ error: "reference mode requires images or audios" }, 400);
       } catch {
         return respond({ error: "Invalid JSON body" }, 400);
       }
