@@ -191,6 +191,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
   bool _isQueueFull(Map<String, dynamic> data, int code) {
     final message = jsonEncode(data).toLowerCase();
     return code == 429 ||
+        data['_cloudflare_1015'] == true ||
+        code == 1015 ||
         message.contains('queue_full') ||
         (message.contains('queue') &&
             (message.contains('full') || message.contains('busy'))) ||
