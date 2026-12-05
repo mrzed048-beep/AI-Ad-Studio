@@ -143,8 +143,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
         if (pollResponse.statusCode == 1015 ||
             pollData['_cloudflare_1015'] == true) {
           throw Exception(t(
-            'Cloudflare درخواست را با کد 1015 محدود کرده است. حدود ۱۰ دقیقه صبر کنید و دوباره امتحان کنید.',
-            'Cloudflare rate-limited this request (1015). Wait about 10 minutes, then try again.',
+            'Cloudflare درخواست را با کد 1015 محدود کرده است. حدود ۲ دقیقه صبر کنید و دوباره امتحان کنید.',
+            'Cloudflare rate-limited this request (1015). Wait about 2 minutes, then try again.',
           ));
         }
         if (pollResponse.statusCode < 200 || pollResponse.statusCode >= 300) {
