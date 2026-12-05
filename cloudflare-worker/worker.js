@@ -26,11 +26,10 @@ export default {
       const length = Number(request.headers.get("content-length") || "0");
       if (length > 7_000_000) return respond({ error: "Request too large" }, 413);
       upstream = new URL("/v1/videos", proxyBase);
-    } else if (request.method === "GET" && url.pathname === "/agnesapi") {
-      const videoId = url.searchParams.get("video_id");
+    } else if (request.method === "GET" && url.pathname.startsWith("/v1/tasks/")) {
+      const videoId = decodeURIComponent(url.pathname.slice("/v1/tasks/".length));
       if (!videoId) return respond({ error: "video_id is required" }, 400);
-      upstream = new URL("/agnesapi", proxyBase);
-      upstream.searchParams.set("video_id", videoId);
+      upstream = new URL(`/v1/tasks/${encodeURIComponent(videoId)}`, proxyBase);
     } else {
       return respond({ error: "Not found" }, 404);
     }
