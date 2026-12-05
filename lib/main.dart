@@ -105,10 +105,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           body: jsonEncode(body),
         ).timeout(const Duration(seconds: 60));
 
-        final decoded = jsonDecode(createResponse.body);
-        createData = decoded is Map<String, dynamic>
-            ? decoded
-            : <String, dynamic>{'message': decoded.toString()};
+        createData = _decodeApiResponse(createResponse);
 
         if (createResponse.statusCode >= 200 && createResponse.statusCode < 300) {
           break;
@@ -142,7 +139,14 @@ class _StudioHomePageState extends State<StudioHomePage> {
         final pollResponse = await http.get(
           Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
         ).timeout(const Duration(seconds: 40));
-        final pollData = jsonDecode(pollResponse.body) as Map<String, dynamic>;
+        final pollData = _decodeApiResponse(pollResponse);
+        if (pollResponse.statusCode == 1015 ||
+            pollData['_cloudflare_1015'] == true) {
+          throw Exception(t(
+            'Cloudflare درخواست را با کد 1015 محدود کرده است. حدود ۱۰ دقیقه صبر کنید و دوباره امتحان کنید.',
+            'Cloudflare rate-limited this request (1015). Wait about 10 minutes, then try again.',
+          ));
+        }
         if (pollResponse.statusCode < 200 || pollResponse.statusCode >= 300) {
           throw Exception(_apiError(pollData, pollResponse.statusCode));
         }
@@ -178,7 +182,30 @@ class _StudioHomePageState extends State<StudioHomePage> {
         message.contains('capacity_exceeded');
   }
 
+  Map<String, dynamic> _decodeApiResponse(http.Response response) {
+    final body = response.body.trim();
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return <String, dynamic>{'message': decoded.toString()};
+    } catch (_) {
+      final lower = body.toLowerCase();
+      final is1015 = response.statusCode == 1015 ||
+          lower.contains('error code: 1015') ||
+          lower.contains('cloudflare') && lower.contains('1015');
+      return <String, dynamic>{
+        '_cloudflare_1015': is1015,
+        'message': is1015
+            ? 'Cloudflare rate limit (1015)'
+            : 'پاسخ سرور JSON معتبر نیست (HTTP ${response.statusCode}).',
+      };
+    }
+  }
+
   String _apiError(Map<String, dynamic> data, int code) {
+    if (data['_cloudflare_1015'] == true || code == 1015) {
+      return 'محدودیت Cloudflare (1015): کمی صبر کنید و دوباره تلاش کنید.';
+    }
     return (data['error'] is Map ? (data['error']['message'] ?? data['error']['code']) : data['error'])
             ?.toString() ??
         data['message']?.toString() ??
