@@ -87,9 +87,14 @@ class _StudioHomePageState extends State<StudioHomePage> {
         'mode': _productImage == null ? 'text' : 'keyframe',
         'seconds': _duration,
         'size': '720P',
-        'aspect_ratio': _format,
         'n': 1,
       };
+
+      // Agnes derives the output aspect ratio from the input image in keyframe mode.
+      // Only send aspect_ratio for text-to-video requests.
+      if (_productImage == null) {
+        body['aspect_ratio'] = _format;
+      }
 
       if (_productImage != null) {
         final bytes = await _productImage!.readAsBytes();
