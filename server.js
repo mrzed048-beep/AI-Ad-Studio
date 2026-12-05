@@ -101,14 +101,14 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  const apiKey = process.env.MAGIC_HOUR_API_KEY;
   // Non-billable credential check: requests an upload URL only; it does not upload media or create a video.
   if (req.method === "GET" && url.pathname === "/health/magic-hour") {
-    if (!apiKey) {
+    const healthApiKey = process.env.MAGIC_HOUR_API_KEY;
+    if (!healthApiKey) {
       return sendJson(res, 503, { status: "not_configured", provider: "Magic Hour" });
     }
     try {
-      const checkResponse = await magicRequest("/v1/files/upload-urls", apiKey, {
+      const checkResponse = await magicRequest("/v1/files/upload-urls", healthApiKey, {
         method: "POST",
         body: JSON.stringify({ items: [{ type: "image", extension: "png" }] })
       });
@@ -145,6 +145,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  const apiKey = process.env.MAGIC_HOUR_API_KEY;
   if (!apiKey) {
     return sendJson(res, 503, {
       error: {
