@@ -19,34 +19,18 @@ export default {
     }
 
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/") {
-      return respond({
-        status: "ok",
-        service: "AI Ad Studio API",
-        proxy: "Railway",
-        endpoints: {
-          create: "POST /v1/videos",
-          status: "GET /agnesapi?video_id=...&model_name=agnes-video-2.5-flash"
-        }
-      });
-    }
-
     const proxyBase = "https://agnes-proxy-production-41dfe28f.up.railway.app";
     let upstream;
 
     if (request.method === "POST" && url.pathname === "/v1/videos") {
       const length = Number(request.headers.get("content-length") || "0");
-      if (length > 5_000_000) return respond({ error: "Request too large" }, 413);
+      if (length > 7_000_000) return respond({ error: "Request too large" }, 413);
       upstream = new URL("/v1/videos", proxyBase);
     } else if (request.method === "GET" && url.pathname === "/agnesapi") {
       const videoId = url.searchParams.get("video_id");
-      const model = url.searchParams.get("model_name");
-      if (!videoId || model !== "agnes-video-2.5-flash") {
-        return respond({ error: "video_id and supported model_name are required" }, 400);
-      }
+      if (!videoId) return respond({ error: "video_id is required" }, 400);
       upstream = new URL("/agnesapi", proxyBase);
       upstream.searchParams.set("video_id", videoId);
-      upstream.searchParams.set("model_name", model);
     } else {
       return respond({ error: "Not found" }, 404);
     }
@@ -54,7 +38,7 @@ export default {
     let body;
     if (request.method === "POST") {
       body = await request.text();
-      if (new TextEncoder().encode(body).length > 5_000_000) {
+      if (new TextEncoder().encode(body).length > 7_000_000) {
         return respond({ error: "Request too large" }, 413);
       }
     }
@@ -67,27 +51,6 @@ export default {
       });
 
       const retryAfter = result.headers.get("Retry-After");
-      const diagnostic = {
-        event: "railway_proxy_response",
-        path: url.pathname,
-        status: result.status,
-        retryAfter,
-        contentType: result.headers.get("Content-Type"),
-        requestId: result.headers.get("x-request-id") || result.headers.get("request-id")
-      };
-
-      if (!result.ok) {
-        try {
-          const errorText = await result.clone().text();
-          diagnostic.bodyLength = errorText.length;
-          diagnostic.bodyPreview = errorText.slice(0, 500);
-        } catch (logError) {
-          diagnostic.bodyReadError = String(logError).slice(0, 200);
-        }
-      }
-
-      console.log(JSON.stringify(diagnostic));
-
       return new Response(result.body, {
         status: result.status,
         headers: {
