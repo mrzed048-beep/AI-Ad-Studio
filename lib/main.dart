@@ -174,11 +174,12 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
         retry++;
         final retryDelay = _retryDelay(createResponse);
+        final retryInfo = _retryExplanation(createResponse, retryDelay);
         for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
-            'سرور درخواست کرده صبر کنیم؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
-            'Server requested a wait; retry #$retry in $remaining seconds',
+            '$retryInfo\\nتلاش شماره $retry؛ $remaining ثانیه تا تلاش بعدی',
+            '$retryInfo\\nRetry #$retry; $remaining seconds until next attempt',
           ));
           await Future.delayed(const Duration(seconds: 1));
         }
@@ -247,6 +248,28 @@ class _StudioHomePageState extends State<StudioHomePage> {
     } catch (_) {
       return const Duration(seconds: 5);
     }
+  }
+
+  String _retryExplanation(http.Response response, Duration delay) {
+    final data = _decodeApiResponse(response);
+    final isCloudflare = response.statusCode == 1015 ||
+        data['_cloudflare_1015'] == true;
+    final retryAfter = response.headers['retry-after']?.trim();
+    final seconds = delay.inSeconds;
+    final timeText = seconds >= 60
+        ? '${(seconds / 60).floor()} دقیقه و ${seconds % 60} ثانیه'
+        : '$seconds ثانیه';
+
+    if (isCloudflare) {
+      return 'محدودیت از Cloudflare (خطای 1015) است؛ زمان انتظار: $timeText.';
+    }
+    if (retryAfter != null && retryAfter.isNotEmpty) {
+      final warning = seconds > 300
+          ? ' این زمان غیرعادی طولانی است و از پاسخ سرور دریافت شده.'
+          : '';
+      return 'سرور Agnes هدر Retry-After را فرستاده: $retryAfter؛ زمان انتظار: $timeText.$warning';
+    }
+    return 'صف یا محدودیت موقت سرویس (HTTP ${response.statusCode})؛ هدر Retry-After ندارد، انتظار پیش‌فرض برنامه ۵ ثانیه است.';
   }
 
   bool _isQueueFull(Map<String, dynamic> data, int code) {
