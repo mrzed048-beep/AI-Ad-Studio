@@ -98,29 +98,42 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
       late http.Response createResponse;
       late Map<String, dynamic> createData;
-      for (var retry = 0; retry <= 5; retry++) {
-        createResponse = await http.post(
-          Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        ).timeout(const Duration(seconds: 60));
+      var retry = 0;
+      while (true) {
+        if (!mounted) return;
+        try {
+          createResponse = await http.post(
+            Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          ).timeout(const Duration(seconds: 60));
+        } catch (e) {
+          retry++;
+          for (var remaining = 20; remaining > 0; remaining--) {
+            if (!mounted) return;
+            setState(() => _status = t(
+              'ارتباط با سرور برقرار نشد؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
+              'Connection failed; retry #$retry in $remaining seconds',
+            ));
+            await Future.delayed(const Duration(seconds: 1));
+          }
+          continue;
+        }
 
         createData = _decodeApiResponse(createResponse);
-
         if (createResponse.statusCode >= 200 && createResponse.statusCode < 300) {
           break;
         }
-
-        if (!_isQueueFull(createData, createResponse.statusCode) || retry == 5) {
+        if (!_isQueueFull(createData, createResponse.statusCode)) {
           throw Exception(_apiError(createData, createResponse.statusCode));
         }
 
-        final waitSeconds = 20;
-        for (var remaining = waitSeconds; remaining > 0; remaining--) {
+        retry++;
+        for (var remaining = 20; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
-            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا $remaining ثانیه دیگر (${retry + 1} از 5)',
-            'Video queue is busy; automatic retry in $remaining seconds (${retry + 1} of 5)',
+            'صف ساخت ویدئو شلوغ است؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
+            'Video queue is busy; retry #$retry in $remaining seconds',
           ));
           await Future.delayed(const Duration(seconds: 1));
         }
@@ -132,7 +145,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
       }
 
       final model = 'agnes-video-2.5-flash';
-      for (var attempt = 0; attempt < 180; attempt++) {
+      var attempt = 0;
+      while (true) {
         if (!mounted) return;
         setState(() => _status = t('در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)', 'Generating video... (about ${attempt * 5} seconds)'));
         await Future.delayed(const Duration(seconds: 5));
@@ -142,14 +156,18 @@ class _StudioHomePageState extends State<StudioHomePage> {
         final pollData = _decodeApiResponse(pollResponse);
         if (pollResponse.statusCode == 1015 ||
             pollData['_cloudflare_1015'] == true) {
-          throw Exception(t(
-            'Cloudflare درخواست را با کد 1015 محدود کرده است. حدود ۲ دقیقه صبر کنید و دوباره امتحان کنید.',
-            'Cloudflare rate-limited this request (1015). Wait about 2 minutes, then try again.',
+          if (mounted) setState(() => _status = t(
+            'محدودیت موقت Cloudflare؛ ۲۰ ثانیه دیگر دوباره بررسی می‌کنم.',
+            'Temporary Cloudflare limit; checking again in 20 seconds.',
           ));
+          await Future.delayed(const Duration(seconds: 20));
+          attempt++;
+          continue;
         }
         if (pollResponse.statusCode < 200 || pollResponse.statusCode >= 300) {
           throw Exception(_apiError(pollData, pollResponse.statusCode));
         }
+        attempt++;
         final status = (pollData['status'] ?? '').toString().toLowerCase();
         if (status == 'completed') {
           final url = (pollData['url'] ?? pollData['video_url'])?.toString();
@@ -161,7 +179,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
           throw Exception(pollData['error']?.toString() ?? t('ساخت ویدئو ناموفق بود.', 'Video generation failed.'));
         }
       }
-      throw Exception(t('ساخت ویدئو بیش از حد طول کشید. بعداً دوباره وضعیت را بررسی کنید.', 'Video generation timed out. Please try again later.'));
     } catch (e) {
       if (mounted) {
         setState(() => _status = 'خطا: ${e.toString().replaceFirst('Exception: ', '')}');
