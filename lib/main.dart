@@ -98,7 +98,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
       late http.Response createResponse;
       late Map<String, dynamic> createData;
-      for (var retry = 0; retry <= 3; retry++) {
+      for (var retry = 0; retry <= 5; retry++) {
         createResponse = await http.post(
           Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
           headers: {'Content-Type': 'application/json'},
@@ -111,16 +111,16 @@ class _StudioHomePageState extends State<StudioHomePage> {
           break;
         }
 
-        if (!_isQueueFull(createData, createResponse.statusCode) || retry == 3) {
+        if (!_isQueueFull(createData, createResponse.statusCode) || retry == 5) {
           throw Exception(_apiError(createData, createResponse.statusCode));
         }
 
-        final waitSeconds = 20 * (retry + 1);
+        final waitSeconds = 20 * ((retry % 3) + 1);
         for (var remaining = waitSeconds; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
-            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا $remaining ثانیه دیگر (${retry + 1} از 3)',
-            'Video queue is busy; automatic retry in $remaining seconds (${retry + 1} of 3)',
+            'صف ساخت ویدئو شلوغ است؛ تلاش مجدد خودکار تا $remaining ثانیه دیگر (${retry + 1} از 5)',
+            'Video queue is busy; automatic retry in $remaining seconds (${retry + 1} of 5)',
           ));
           await Future.delayed(const Duration(seconds: 1));
         }
