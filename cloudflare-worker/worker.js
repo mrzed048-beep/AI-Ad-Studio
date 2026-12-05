@@ -4,7 +4,8 @@ export default {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-App-Token",
-      "Access-Control-Max-Age": "86400"
+      "Access-Control-Max-Age": "86400",
+      "Access-Control-Expose-Headers": "Retry-After"
     };
 
     const respond = (data, status = 200) =>
@@ -72,6 +73,7 @@ export default {
         headers: {
           ...cors,
           "Content-Type": result.headers.get("Content-Type") || "application/json",
+          ...(result.headers.get("Retry-After") ? { "Retry-After": result.headers.get("Retry-After") } : {}),
           "Cache-Control": "no-store"
         }
       });
