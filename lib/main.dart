@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -36,7 +35,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
   final _promptController = TextEditingController();
   final _picker = ImagePicker();
   XFile? _productImage;
-  XFile? _sourceProductImage;
   String _language = 'فارسی';
   bool _englishUI = false;
   String t(String fa, String en) => _englishUI ? en : fa;
@@ -47,43 +45,22 @@ class _StudioHomePageState extends State<StudioHomePage> {
   String? _videoUrl;
 
   Future<void> _chooseImage() async {
-    final image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 95);
-    if (image == null || !mounted) return;
-    setState(() => _sourceProductImage = image);
-    final cropped = await _cropSourceImage();
-    if (!cropped && mounted) {
+    try {
+      final image = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (image == null || !mounted) return;
       setState(() {
-        _sourceProductImage = null;
-        _productImage = null;
+        _productImage = image;
       });
+    } catch (e) {
+      if (mounted) {
+        _message(t('انتخاب عکس ناموفق بود: ${e.toString()}', 'Could not select image: ${e.toString()}'));
+      }
     }
-  }
-
-  Future<bool> _cropSourceImage() async {
-    final source = _sourceProductImage;
-    if (source == null) return false;
-    final isLandscape = _format == '16:9';
-    final cropped = await ImageCropper().cropImage(
-      sourcePath: source.path,
-      aspectRatio: CropAspectRatio(
-        ratioX: isLandscape ? 16 : 9,
-        ratioY: isLandscape ? 9 : 16,
-      ),
-      compressFormat: ImageCompressFormat.jpg,
-      compressQuality: 92,
-      uiSettings: [
-        AndroidUiSettings(
-          toolbarTitle: t('تنظیم کادر عکس', 'Adjust image framing'),
-          toolbarColor: const Color(0xFF6750A4),
-          toolbarWidgetColor: Colors.white,
-          lockAspectRatio: true,
-          hideBottomControls: true,
-        ),
-      ],
-    );
-    if (cropped == null || !mounted) return false;
-    setState(() => _productImage = XFile(cropped.path));
-    return true;
   }
 
   void _newProject() {
@@ -91,7 +68,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
     setState(() {
       _promptController.clear();
       _productImage = null;
-      _sourceProductImage = null;
       _language = 'فارسی';
       _format = '16:9';
       _duration = '8';
@@ -385,7 +361,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
-                  onPressed: _isPreparing ? null : () => setState(() { _productImage = null; _sourceProductImage = null; }),
+                  onPressed: _isPreparing ? null : () => setState(() { _productImage = null; }),
                   icon: const Icon(Icons.delete_outline),
                   label: Text(t('پاک کردن تصویر', 'Remove image')),
                 ),
@@ -409,14 +385,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 DropdownMenuItem(value: '16:9', child: Text(t('افقی – YouTube (16:9)', 'Landscape – YouTube (16:9)'))),
                 DropdownMenuItem(value: '9:16', child: Text(t('عمودی – Shorts (9:16)', 'Portrait – Shorts (9:16)'))),
               ],
-              onChanged: _isPreparing ? null : (v) async {
-                final previousFormat = _format;
-                setState(() => _format = v ?? '16:9');
-                if (_sourceProductImage != null) {
-                  final cropped = await _cropSourceImage();
-                  if (!cropped && mounted) setState(() => _format = previousFormat);
-                }
-              },
+              onChanged: _isPreparing ? null : (v) => setState(() => _format = v ?? '16:9'),
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
