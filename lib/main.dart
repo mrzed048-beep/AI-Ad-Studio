@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+const _apiBase = 'https://ai-ad-studio-api1.hzzd9go9rp.workers.dev';
 
 void main() => runApp(const AIAdStudioApp());
 
@@ -18,7 +21,9 @@ class AIAdStudioApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6750A4)),
         useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
+        ),
       ),
       home: const StudioHomePage(),
     );
@@ -27,6 +32,7 @@ class AIAdStudioApp extends StatelessWidget {
 
 class StudioHomePage extends StatefulWidget {
   const StudioHomePage({super.key});
+
   @override
   State<StudioHomePage> createState() => _StudioHomePageState();
 }
@@ -34,16 +40,17 @@ class StudioHomePage extends StatefulWidget {
 class _StudioHomePageState extends State<StudioHomePage> {
   final _promptController = TextEditingController();
   final _picker = ImagePicker();
+
   XFile? _productImage;
-  String _language = 'فارسی';
   bool _englishUI = false;
-  String t(String fa, String en) => _englishUI ? en : fa;
-  String _format = '16:9';
-  String _duration = '8';
+  String _adLanguage = 'فارسی';
+  String _duration = '4';
   bool _isPreparing = false;
   bool _stopRequested = false;
   String _status = '';
   String? _videoUrl;
+
+  String t(String fa, String en) => _englishUI ? en : fa;
 
   Future<void> _chooseImage() async {
     try {
@@ -54,12 +61,10 @@ class _StudioHomePageState extends State<StudioHomePage> {
         maxHeight: 1600,
       );
       if (image == null || !mounted) return;
-      setState(() {
-        _productImage = image;
-      });
+      setState(() => _productImage = image);
     } catch (e) {
       if (mounted) {
-        _message(t('انتخاب عکس ناموفق بود: ${e.toString()}', 'Could not select image: ${e.toString()}'));
+        _message(t('انتخاب عکس ناموفق بود: $e', 'Could not select image: $e'));
       }
     }
   }
@@ -69,20 +74,22 @@ class _StudioHomePageState extends State<StudioHomePage> {
     setState(() {
       _promptController.clear();
       _productImage = null;
-      _language = 'فارسی';
-      _format = '16:9';
-      _duration = '8';
+      _adLanguage = 'فارسی';
+      _duration = '4';
       _status = '';
       _videoUrl = null;
+      _stopRequested = false;
     });
-    _message(t('پروژه جدید آماده شد.', 'New project is ready.'));
   }
 
-  void _stopAttempts() {
+  void _stopChecking() {
     if (!_isPreparing) return;
     setState(() {
       _stopRequested = true;
-      _status = t('توقف درخواست‌های بعدی؛ درخواست در حال ارسال ممکن است هنوز پاسخ بدهد.', 'Further attempts stopped; an in-flight request may still return.');
+      _status = t(
+        'پیگیری متوقف شد؛ این کار ساخت ویدئو در سرور را لغو نمی‌کند.',
+        'Status checking stopped; this does not cancel generation on the server.',
+      );
     });
   }
 
@@ -96,10 +103,39 @@ class _StudioHomePageState extends State<StudioHomePage> {
     return mounted && !_stopRequested;
   }
 
+  Map<String, dynamic> _decode(http.Response response) {
+    try {
+      final value = jsonDecode(response.body);
+      if (value is Map<String, dynamic>) return value;
+      return {'message': value.toString()};
+    } catch (_) {
+      return {'message': response.body.trim().isEmpty
+          ? 'Empty server response'
+          : response.body.trim()};
+    }
+  }
+
+  String _errorMessage(Map<String, dynamic> data, int statusCode) {
+    final error = data['error'];
+    if (error is Map) {
+      return (error['message'] ?? error['code'] ?? 'HTTP $statusCode').toString();
+    }
+    return (error ?? data['message'] ?? 'HTTP $statusCode').toString();
+  }
+
   Future<void> _startAdCreation() async {
+    final image = _productImage;
     final prompt = _promptController.text.trim();
-    if (prompt.isEmpty && _productImage == null) {
-      _message(t('توضیح تبلیغ را بنویسید یا عکس محصول را انتخاب کنید.', 'Enter an ad description or choose a product photo.'));
+
+    if (image == null) {
+      _message(t(
+        'برای ساخت ویدئو با Magic Hour ابتدا عکس محصول را انتخاب کن.',
+        'Choose a product photo first. Magic Hour image-to-video requires an image.',
+      ));
+      return;
+    }
+    if (prompt.isEmpty) {
+      _message(t('توضیحات تبلیغ را بنویس.', 'Enter an ad description.'));
       return;
     }
 
@@ -107,222 +143,125 @@ class _StudioHomePageState extends State<StudioHomePage> {
       _stopRequested = false;
       _isPreparing = true;
       _videoUrl = null;
-      _status = t('در حال ارسال درخواست به Agnes AI...', 'Sending request to Agnes AI...');
+      _status = t('در حال ارسال درخواست به Magic Hour...', 'Sending request to Magic Hour...');
     });
 
     try {
-      final fullPrompt = '${_language == 'فارسی' ? 'Create a polished commercial video. Keep any visible text in Persian.' : 'Create a polished commercial video. Keep any visible text in English.'} '
-          '${prompt.isEmpty ? 'Create a product advertisement based on the supplied product image.' : prompt} '
-          'Professional advertising, clear product focus, smooth camera movement, attractive lighting.';
+      final bytes = await image.readAsBytes();
+      final languageInstruction = _adLanguage == 'فارسی'
+          ? 'Keep any visible text in Persian.'
+          : 'Keep any visible text in English.';
+      final fullPrompt = 'Create a polished commercial product video. '
+          '$languageInstruction $prompt '
+          'Professional advertising, preserve the product appearance and details, '
+          'smooth camera movement, attractive lighting.';
 
-      final body = <String, dynamic>{
-        'model': 'agnes-video-2.5-flash',
-        'prompt': fullPrompt,
-        'mode': _productImage == null ? 'text' : 'keyframe',
-        'seconds': _duration,
-        'size': '720P',
-        'n': 1,
-      };
+      // Do not automatically retry this POST: a timeout can happen after the
+      // provider has accepted a billable generation request.
+      final createResponse = await http.post(
+        Uri.parse('$_apiBase/v1/videos'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'title': 'AI Ad Studio product video',
+          'prompt': fullPrompt,
+          'seconds': _duration,
+          'first_frame': base64Encode(bytes),
+        }),
+      ).timeout(const Duration(seconds: 90));
 
-      // Agnes derives the output aspect ratio from the input image in keyframe mode.
-      // Only send aspect_ratio for text-to-video requests.
-      if (_productImage == null) {
-        body['aspect_ratio'] = _format;
+      if (!mounted) return;
+      final createData = _decode(createResponse);
+      if (createResponse.statusCode < 200 || createResponse.statusCode >= 300) {
+        throw Exception(_errorMessage(createData, createResponse.statusCode));
       }
 
-      if (_productImage != null) {
-        final bytes = await _productImage!.readAsBytes();
-        body['first_frame'] = base64Encode(bytes);
-      }
-
-      late http.Response createResponse;
-      late Map<String, dynamic> createData;
-      var retry = 0;
-      while (true) {
-        if (!mounted || _stopRequested) return;
-        try {
-          createResponse = await http.post(
-            Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body),
-          ).timeout(const Duration(seconds: 60));
-        } catch (e) {
-          if (_stopRequested || !mounted) return;
-          retry++;
-          const retryDelay = Duration(seconds: 5);
-          for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
-            if (!mounted || _stopRequested) return;
-            setState(() => _status = t(
-              'ارتباط با سرور برقرار نشد؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
-              'Connection failed; retry #$retry in $remaining seconds',
-            ));
-            if (!await _waitOrStop(const Duration(seconds: 1))) return;
-          }
-          continue;
-        }
-
-        if (!mounted || _stopRequested) return;
-        createData = _decodeApiResponse(createResponse);
-        if (createResponse.statusCode >= 200 && createResponse.statusCode < 300) {
-          break;
-        }
-        if (!_isQueueFull(createData, createResponse.statusCode)) {
-          throw Exception(_apiError(createData, createResponse.statusCode));
-        }
-
-        retry++;
-        final retryDelay = _retryDelay(createResponse);
-        final retryInfo = _retryExplanation(createResponse, retryDelay);
-        for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
-          if (!mounted || _stopRequested) return;
-          setState(() => _status = t(
-            '$retryInfo\\nتلاش شماره $retry؛ $remaining ثانیه تا تلاش بعدی',
-            '$retryInfo\\nRetry #$retry; $remaining seconds until next attempt',
-          ));
-          if (!await _waitOrStop(const Duration(seconds: 1))) return;
-        }
-        if (retryDelay.inSeconds == 0 && !await _waitOrStop(retryDelay)) return;
-      }
-
-      final videoId = (createData['video_id'] ?? createData['id'] ?? createData['task_id'])?.toString();
+      final videoId = (createData['video_id'] ?? createData['id'])?.toString();
       if (videoId == null || videoId.isEmpty) {
-        throw Exception(t('شناسه ویدئو از سرویس دریافت نشد.', 'The service did not return a video ID.'));
+        throw Exception(t(
+          'شناسه ویدئو از Magic Hour دریافت نشد.',
+          'Magic Hour did not return a video ID.',
+        ));
       }
 
-      final model = 'agnes-video-2.5-flash';
-      var attempt = 0;
-      while (true) {
-        if (!mounted || _stopRequested) return;
-        setState(() => _status = t('در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)', 'Generating video... (about ${attempt * 5} seconds)'));
-        if (!await _waitOrStop(const Duration(seconds: 5))) return;
-        final pollResponse = await http.get(
-          Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
-        ).timeout(const Duration(seconds: 40));
-        if (!mounted || _stopRequested) return;
-        final pollData = _decodeApiResponse(pollResponse);
-        if (pollResponse.statusCode == 1015 ||
-            pollData['_cloudflare_1015'] == true) {
-          final retryDelay = _retryDelay(pollResponse);
-          if (mounted) setState(() => _status = t(
-            'محدودیت موقت سرور؛ ${retryDelay.inSeconds} ثانیه دیگر دوباره بررسی می‌کنم.',
-            'Temporary server limit; checking again in ${retryDelay.inSeconds} seconds.',
-          ));
-          if (!await _waitOrStop(retryDelay)) return;
-          attempt++;
-          continue;
+      var elapsed = 0;
+      while (mounted && !_stopRequested) {
+        setState(() => _status = t(
+          'در حال ساخت ویدئو در Magic Hour... $elapsed ثانیه',
+          'Generating video with Magic Hour... $elapsed seconds',
+        ));
+
+        if (!await _waitOrStop(const Duration(seconds: 5))) break;
+
+        final statusResponse = await http.get(
+          Uri.parse('$_apiBase/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}'),
+        ).timeout(const Duration(seconds: 45));
+
+        if (!mounted || _stopRequested) break;
+        final statusData = _decode(statusResponse);
+        if (statusResponse.statusCode < 200 || statusResponse.statusCode >= 300) {
+          throw Exception(_errorMessage(statusData, statusResponse.statusCode));
         }
-        if (pollResponse.statusCode < 200 || pollResponse.statusCode >= 300) {
-          throw Exception(_apiError(pollData, pollResponse.statusCode));
-        }
-        attempt++;
-        final status = (pollData['status'] ?? '').toString().toLowerCase();
-        if (status == 'completed') {
-          final url = (pollData['url'] ?? pollData['video_url'])?.toString();
-          if (url == null || url.isEmpty) throw Exception(t('ویدئو ساخته شد اما لینک خروجی دریافت نشد.', 'The video was created but no output link was returned.'));
-          if (mounted) setState(() { _videoUrl = url; _status = t('ویدئو آماده است.', 'Video is ready.'); });
+
+        final status = (statusData['status'] ?? '').toString().toLowerCase();
+        if (status == 'completed' || status == 'complete') {
+          final url = (statusData['url'] ?? statusData['video_url'])?.toString();
+          if (url == null || url.isEmpty) {
+            throw Exception(t(
+              'ویدئو ساخته شد اما لینک خروجی دریافت نشد.',
+              'Video completed but no output link was returned.',
+            ));
+          }
+          setState(() {
+            _videoUrl = url;
+            _status = t('ویدئو آماده است.', 'Video is ready.');
+          });
           return;
         }
-        if (status == 'failed') {
-          throw Exception(pollData['error']?.toString() ?? t('ساخت ویدئو ناموفق بود.', 'Video generation failed.'));
+        if (status == 'failed' || status == 'error' || status == 'canceled') {
+          throw Exception((statusData['error'] ?? t(
+            'ساخت ویدئو ناموفق بود.',
+            'Video generation failed.',
+          )).toString());
         }
+        elapsed += 5;
+      }
+
+      if (mounted && _stopRequested) {
+        setState(() => _status = t(
+          'پیگیری متوقف شد؛ ممکن است ویدئو همچنان در Magic Hour در حال ساخت باشد.',
+          'Checking stopped; the video may still be generating on Magic Hour.',
+        ));
+      }
+    } on Exception catch (e) {
+      if (mounted) {
+        final message = e.toString().replaceFirst('Exception: ', '');
+        setState(() => _status = t('خطا: $message', 'Error: $message'));
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _status = 'خطا: ${e.toString().replaceFirst('Exception: ', '')}');
+        setState(() => _status = t(
+          'ارتباط قطع شد. اگر درخواست ارسال شده باشد ممکن است ساخت ادامه داشته باشد؛ قبل از تلاش دوباره وضعیت حساب Magic Hour را بررسی کن. ($e)',
+          'Connection interrupted. If the request reached the provider, generation may still be running. Check Magic Hour before retrying. ($e)',
+        ));
       }
     } finally {
       if (mounted) setState(() => _isPreparing = false);
     }
   }
 
-  Duration _retryDelay(http.Response response) {
-    final value = response.headers['retry-after']?.trim();
-    if (value == null || value.isEmpty) return const Duration(seconds: 5);
-    final seconds = int.tryParse(value);
-    if (seconds != null) return Duration(seconds: seconds < 0 ? 0 : seconds);
-    try {
-      final retryAt = HttpDate.parse(value);
-      final difference = retryAt.difference(DateTime.now().toUtc());
-      return difference.isNegative ? Duration.zero : difference;
-    } catch (_) {
-      return const Duration(seconds: 5);
-    }
-  }
-
-  String _retryExplanation(http.Response response, Duration delay) {
-    final data = _decodeApiResponse(response);
-    final isCloudflare = response.statusCode == 1015 ||
-        data['_cloudflare_1015'] == true;
-    final retryAfter = response.headers['retry-after']?.trim();
-    final seconds = delay.inSeconds;
-    final timeText = seconds >= 60
-        ? '${(seconds / 60).floor()} دقیقه و ${seconds % 60} ثانیه'
-        : '$seconds ثانیه';
-
-    if (isCloudflare) {
-      return 'محدودیت از Cloudflare (خطای 1015) است؛ زمان انتظار: $timeText.';
-    }
-    if (retryAfter != null && retryAfter.isNotEmpty) {
-      final warning = seconds > 300
-          ? ' این زمان غیرعادی طولانی است و از پاسخ سرور دریافت شده.'
-          : '';
-      return 'سرور Agnes هدر Retry-After را فرستاده: $retryAfter؛ زمان انتظار: $timeText.$warning';
-    }
-    return 'صف یا محدودیت موقت سرویس (HTTP ${response.statusCode})؛ هدر Retry-After ندارد، انتظار پیش‌فرض برنامه ۵ ثانیه است.';
-  }
-
-  bool _isQueueFull(Map<String, dynamic> data, int code) {
-    final message = jsonEncode(data).toLowerCase();
-    return code == 429 ||
-        data['_cloudflare_1015'] == true ||
-        code == 1015 ||
-        message.contains('queue_full') ||
-        (message.contains('queue') &&
-            (message.contains('full') || message.contains('busy'))) ||
-        message.contains('too many requests') ||
-        message.contains('server overloaded') ||
-        message.contains('capacity_exceeded');
-  }
-
-  Map<String, dynamic> _decodeApiResponse(http.Response response) {
-    final body = response.body.trim();
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) return decoded;
-      return <String, dynamic>{'message': decoded.toString()};
-    } catch (_) {
-      final lower = body.toLowerCase();
-      final is1015 = response.statusCode == 1015 ||
-          lower.contains('error code: 1015') ||
-          lower.contains('cloudflare') && lower.contains('1015');
-      return <String, dynamic>{
-        '_cloudflare_1015': is1015,
-        'message': is1015
-            ? 'Cloudflare rate limit (1015)'
-            : 'پاسخ سرور JSON معتبر نیست (HTTP ${response.statusCode}).',
-      };
-    }
-  }
-
-  String _apiError(Map<String, dynamic> data, int code) {
-    if (data['_cloudflare_1015'] == true || code == 1015) {
-      return 'محدودیت Cloudflare (1015): کمی صبر کنید و دوباره تلاش کنید.';
-    }
-    return (data['error'] is Map ? (data['error']['message'] ?? data['error']['code']) : data['error'])
-            ?.toString() ??
-        data['message']?.toString() ??
-        'خطای سرویس (HTTP $code)';
-  }
-
   void _message(String value) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(value)),
+    );
   }
 
   Future<void> _openVideo() async {
     final url = _videoUrl;
     if (url == null) return;
     final uri = Uri.tryParse(url);
-    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 
   @override
@@ -334,128 +273,160 @@ class _StudioHomePageState extends State<StudioHomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('AI Ad Studio'), centerTitle: true),
+      appBar: AppBar(
+        title: const Text('AI Ad Studio'),
+        centerTitle: true,
+      ),
       body: Directionality(
         textDirection: _englishUI ? TextDirection.ltr : TextDirection.rtl,
         child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(t('ساخت ویدئوی تبلیغاتی با هوش مصنوعی', 'Create AI Advertising Video'),
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(t('متن یا عکس محصولت را وارد کن و ویدئوی تبلیغاتی بساز.', 'Enter a prompt or product photo to create an ad video.'), textAlign: TextAlign.center),
-            const SizedBox(height: 22),
-            OutlinedButton.icon(
-              onPressed: _isPreparing ? null : _newProject,
-              icon: const Icon(Icons.add_circle_outline),
-              label: Text(t('پروژه جدید', 'New project')),
-            ),
-            const SizedBox(height: 18),
-            DropdownButtonFormField<bool>(
-              value: _englishUI,
-              decoration: InputDecoration(labelText: t('زبان محیط برنامه', 'App language')),
-              items: [
-                DropdownMenuItem(value: false, child: Text('فارسی')),
-                DropdownMenuItem(value: true, child: Text('English')),
-              ],
-              onChanged: _isPreparing ? null : (v) => setState(() => _englishUI = v ?? false),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _promptController, minLines: 4, maxLines: 6,
-              decoration: InputDecoration(
-                labelText: t('توضیحات تبلیغ', 'Ad description'),
-                hintText: t('مثلاً یک تبلیغ حرفه‌ای برای معرفی محصول من بساز...', 'For example, create a professional ad for my product...'),
-                alignLabelWithHint: true,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                t('ساخت ویدئوی تبلیغاتی با هوش مصنوعی', 'AI Product Video Studio'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: _isPreparing ? null : _chooseImage,
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(_productImage == null ? t('انتخاب عکس محصول', 'Choose product photo') : t('تغییر عکس محصول', 'Change product photo')),
-            ),
-            if (_productImage != null) ...[
-              const SizedBox(height: 10),
-              ClipRRect(borderRadius: BorderRadius.circular(12),
-                child: Image.file(File(_productImage!.path), height: 180, fit: BoxFit.contain)),
               const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: _isPreparing ? null : () => setState(() { _productImage = null; }),
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(t('پاک کردن تصویر', 'Remove image')),
+              Text(
+                t('عکس محصول و توضیحات تبلیغ را وارد کن.', 'Add a product photo and an ad description.'),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 22),
+              OutlinedButton.icon(
+                onPressed: _isPreparing ? null : _newProject,
+                icon: const Icon(Icons.add_circle_outline),
+                label: Text(t('پروژه جدید', 'New project')),
+              ),
+              const SizedBox(height: 18),
+              DropdownButtonFormField<bool>(
+                value: _englishUI,
+                decoration: InputDecoration(labelText: t('زبان محیط برنامه', 'App language')),
+                items: const [
+                  DropdownMenuItem(value: false, child: Text('فارسی')),
+                  DropdownMenuItem(value: true, child: Text('English')),
+                ],
+                onChanged: _isPreparing
+                    ? null
+                    : (v) => setState(() => _englishUI = v ?? false),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _promptController,
+                minLines: 4,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  labelText: t('توضیحات تبلیغ', 'Ad description'),
+                  hintText: t(
+                    'مثلاً یک تبلیغ حرفه‌ای برای معرفی محصول من بساز...',
+                    'Describe the product video you want...',
+                  ),
+                  alignLabelWithHint: true,
                 ),
               ),
-            ],
-            const SizedBox(height: 18),
-            DropdownButtonFormField<String>(
-              value: _language,
-              decoration: InputDecoration(labelText: t('زبان تبلیغ', 'Ad language')),
-              items: const [
-                DropdownMenuItem(value: 'فارسی', child: Text('فارسی')),
-                DropdownMenuItem(value: 'English', child: Text('English')),
-              ],
-              onChanged: _isPreparing ? null : (v) => setState(() => _language = v ?? 'فارسی'),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              value: _format,
-              decoration: InputDecoration(labelText: t('نسبت تصویر خروجی', 'Output aspect ratio')),
-              items: [
-                DropdownMenuItem(value: '16:9', child: Text(t('افقی – YouTube (16:9)', 'Landscape – YouTube (16:9)'))),
-                DropdownMenuItem(value: '9:16', child: Text(t('عمودی – Shorts (9:16)', 'Portrait – Shorts (9:16)'))),
-              ],
-              onChanged: _isPreparing ? null : (v) => setState(() => _format = v ?? '16:9'),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              value: _duration,
-              decoration: InputDecoration(labelText: t('مدت کلیپ (نسخه رایگان)', 'Clip duration (free version)')),
-              items: [
-                DropdownMenuItem(value: '4', child: Text(t('۴ ثانیه', '4 seconds'))),
-                DropdownMenuItem(value: '8', child: Text(t('۸ ثانیه', '8 seconds'))),
-                DropdownMenuItem(value: '12', child: Text(t('۱۲ ثانیه', '12 seconds'))),
-              ],
-              onChanged: _isPreparing ? null : (v) => setState(() => _duration = v ?? '8'),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: _isPreparing ? null : _startAdCreation,
-              icon: _isPreparing
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.auto_awesome),
-              label: Text(_isPreparing ? t('در حال ساخت...', 'Generating...') : t('ساخت ویدئو با هوش مصنوعی', 'Generate AI video')),
-            ),
-            if (_isPreparing) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _stopAttempts,
-                icon: const Icon(Icons.stop_circle_outlined),
-                label: Text(t('توقف تکرار درخواست‌ها', 'Stop retries')),
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-              ),
-            ],
-            if (_status.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text(_status, textAlign: TextAlign.center),
-            ],
-            if (_videoUrl != null) ...[
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
-                onPressed: _openVideo,
-                icon: const Icon(Icons.play_circle_outline),
-                label: Text(t('مشاهده ویدئوی ساخته‌شده', 'View generated video')),
+              OutlinedButton.icon(
+                onPressed: _isPreparing ? null : _chooseImage,
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(_productImage == null
+                    ? t('انتخاب عکس محصول', 'Choose product photo')
+                    : t('تغییر عکس محصول', 'Change product photo')),
               ),
+              if (_productImage != null) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.file(
+                    File(_productImage!.path),
+                    height: 180,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _isPreparing
+                        ? null
+                        : () => setState(() => _productImage = null),
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(t('پاک کردن تصویر', 'Remove image')),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              DropdownButtonFormField<String>(
+                value: _adLanguage,
+                decoration: InputDecoration(labelText: t('زبان تبلیغ', 'Ad language')),
+                items: const [
+                  DropdownMenuItem(value: 'فارسی', child: Text('فارسی')),
+                  DropdownMenuItem(value: 'English', child: Text('English')),
+                ],
+                onChanged: _isPreparing
+                    ? null
+                    : (v) => setState(() => _adLanguage = v ?? 'فارسی'),
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                value: _duration,
+                decoration: InputDecoration(labelText: t('مدت ویدئو', 'Video duration')),
+                items: [
+                  DropdownMenuItem(value: '4', child: Text(t('۴ ثانیه', '4 seconds'))),
+                  DropdownMenuItem(value: '8', child: Text(t('۸ ثانیه', '8 seconds'))),
+                  DropdownMenuItem(value: '10', child: Text(t('۱۰ ثانیه', '10 seconds'))),
+                ],
+                onChanged: _isPreparing
+                    ? null
+                    : (v) => setState(() => _duration = v ?? '4'),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  'سرویس فعلی Magic Hour از عکس به ویدئو استفاده می‌کند؛ خروجی سرور روی 480p تنظیم شده است. ساخت ویدئو ممکن است اعتبار حساب را مصرف کند.',
+                  'Magic Hour image-to-video is active. The server currently requests 480p. Generation may consume account credits.',
+                ),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: _isPreparing ? null : _startAdCreation,
+                icon: _isPreparing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome),
+                label: Text(_isPreparing
+                    ? t('در حال ساخت...', 'Generating...')
+                    : t('ساخت ویدئو با Magic Hour', 'Generate with Magic Hour')),
+              ),
+              if (_isPreparing) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _stopChecking,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: Text(t('توقف پیگیری وضعیت', 'Stop status checking')),
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                ),
+              ],
+              if (_status.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(_status, textAlign: TextAlign.center),
+              ],
+              if (_videoUrl != null) ...[
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _openVideo,
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: Text(t('مشاهده ویدئوی ساخته‌شده', 'View generated video')),
+                ),
+              ],
             ],
-            const SizedBox(height: 12),
-            Text(t('مدل رایگان فعلی کلیپ‌های کوتاه ۴ تا ۱۲ ثانیه‌ای با کیفیت 720p می‌سازد. ساخت تبلیغ ۶۰ ثانیه‌ای به ترکیب چند کلیپ نیاز دارد.', 'The current free model creates short 4–12 second clips at 720p. A 60-second ad requires combining multiple clips.'),
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
