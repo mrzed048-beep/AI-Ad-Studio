@@ -101,6 +101,49 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Non-billable credential check: requests an upload URL only; it does not upload media or create a video.
+  if (req.method === "GET" && url.pathname === "/health/magic-hour") {
+    if (!apiKey) {
+      return sendJson(res, 503, { status: "not_configured", provider: "Magic Hour" });
+    }
+    try {
+      const checkResponse = await magicRequest("/v1/files/upload-urls", apiKey, {
+        method: "POST",
+        body: JSON.stringify({ items: [{ type: "image", extension: "png" }] })
+      });
+      const checkData = await readUpstream(checkResponse);
+      if (!checkResponse.ok) {
+        const status = checkResponse.status === 401 ? "unauthorized" :
+          checkResponse.status === 403 ? "forbidden" : "api_error";
+        return sendJson(res, checkResponse.status, {
+          status, provider: "Magic Hour",
+          code: checkData?.code || null,
+          message: checkData?.message || `Magic Hour API returned HTTP ${checkResponse.status}`
+        });
+      }
+      const uploadItem = checkData?.items?.[0];
+      if (!uploadItem?.upload_url || !uploadItem?.file_path) {
+        return sendJson(res, 502, {
+          status: "unexpected_response", provider: "Magic Hour",
+          message: "Magic Hour accepted the request but returned no upload URL."
+        });
+      }
+      return sendJson(res, 200, {
+        status: "authenticated",
+        provider: "Magic Hour",
+        api: "reachable",
+        uploadUrlTest: "passed",
+        billing: "No video created; no generation credits used."
+      });
+    } catch (error) {
+      console.error("magic_hour_health_error", String(error).slice(0, 250));
+      return sendJson(res, 502, {
+        status: "connection_error", provider: "Magic Hour",
+        message: "Could not reach Magic Hour API."
+      });
+    }
+  }
+
   const apiKey = process.env.MAGIC_HOUR_API_KEY;
   if (!apiKey) {
     return sendJson(res, 503, {
