@@ -41,6 +41,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
   String _format = '16:9';
   String _duration = '8';
   bool _isPreparing = false;
+  bool _stopRequested = false;
   String _status = '';
   String? _videoUrl;
 
@@ -77,6 +78,24 @@ class _StudioHomePageState extends State<StudioHomePage> {
     _message(t('پروژه جدید آماده شد.', 'New project is ready.'));
   }
 
+  void _stopAttempts() {
+    if (!_isPreparing) return;
+    setState(() {
+      _stopRequested = true;
+      _status = t('توقف درخواست‌های بعدی؛ درخواست در حال ارسال ممکن است هنوز پاسخ بدهد.', 'Further attempts stopped; an in-flight request may still return.');
+    });
+  }
+
+  Future<bool> _waitOrStop(Duration duration) async {
+    var remaining = duration.inSeconds;
+    while (remaining > 0) {
+      if (!mounted || _stopRequested) return false;
+      await Future.delayed(const Duration(seconds: 1));
+      remaining--;
+    }
+    return mounted && !_stopRequested;
+  }
+
   Future<void> _startAdCreation() async {
     final prompt = _promptController.text.trim();
     if (prompt.isEmpty && _productImage == null) {
@@ -85,6 +104,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
     }
 
     setState(() {
+      _stopRequested = false;
       _isPreparing = true;
       _videoUrl = null;
       _status = t('در حال ارسال درخواست به Agnes AI...', 'Sending request to Agnes AI...');
@@ -119,7 +139,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       late Map<String, dynamic> createData;
       var retry = 0;
       while (true) {
-        if (!mounted) return;
+        if (!mounted || _stopRequested) return;
         try {
           createResponse = await http.post(
             Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/v1/videos'),
@@ -127,19 +147,21 @@ class _StudioHomePageState extends State<StudioHomePage> {
             body: jsonEncode(body),
           ).timeout(const Duration(seconds: 60));
         } catch (e) {
+          if (_stopRequested || !mounted) return;
           retry++;
           const retryDelay = Duration(seconds: 5);
           for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
-            if (!mounted) return;
+            if (!mounted || _stopRequested) return;
             setState(() => _status = t(
               'ارتباط با سرور برقرار نشد؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
               'Connection failed; retry #$retry in $remaining seconds',
             ));
-            await Future.delayed(const Duration(seconds: 1));
+            if (!await _waitOrStop(const Duration(seconds: 1))) return;
           }
           continue;
         }
 
+        if (!mounted || _stopRequested) return;
         createData = _decodeApiResponse(createResponse);
         if (createResponse.statusCode >= 200 && createResponse.statusCode < 300) {
           break;
@@ -152,14 +174,14 @@ class _StudioHomePageState extends State<StudioHomePage> {
         final retryDelay = _retryDelay(createResponse);
         final retryInfo = _retryExplanation(createResponse, retryDelay);
         for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
-          if (!mounted) return;
+          if (!mounted || _stopRequested) return;
           setState(() => _status = t(
             '$retryInfo\\nتلاش شماره $retry؛ $remaining ثانیه تا تلاش بعدی',
             '$retryInfo\\nRetry #$retry; $remaining seconds until next attempt',
           ));
-          await Future.delayed(const Duration(seconds: 1));
+          if (!await _waitOrStop(const Duration(seconds: 1))) return;
         }
-        if (retryDelay.inSeconds == 0) await Future.delayed(retryDelay);
+        if (retryDelay.inSeconds == 0 && !await _waitOrStop(retryDelay)) return;
       }
 
       final videoId = (createData['video_id'] ?? createData['id'] ?? createData['task_id'])?.toString();
@@ -170,12 +192,13 @@ class _StudioHomePageState extends State<StudioHomePage> {
       final model = 'agnes-video-2.5-flash';
       var attempt = 0;
       while (true) {
-        if (!mounted) return;
+        if (!mounted || _stopRequested) return;
         setState(() => _status = t('در حال ساخت ویدئو... (حدوداً ${attempt * 5} ثانیه)', 'Generating video... (about ${attempt * 5} seconds)'));
-        await Future.delayed(const Duration(seconds: 5));
+        if (!await _waitOrStop(const Duration(seconds: 5))) return;
         final pollResponse = await http.get(
           Uri.parse('https://ai-ad-studio-api1.hzzd9go9rp.workers.dev/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=$model'),
         ).timeout(const Duration(seconds: 40));
+        if (!mounted || _stopRequested) return;
         final pollData = _decodeApiResponse(pollResponse);
         if (pollResponse.statusCode == 1015 ||
             pollData['_cloudflare_1015'] == true) {
@@ -184,7 +207,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             'محدودیت موقت سرور؛ ${retryDelay.inSeconds} ثانیه دیگر دوباره بررسی می‌کنم.',
             'Temporary server limit; checking again in ${retryDelay.inSeconds} seconds.',
           ));
-          await Future.delayed(retryDelay);
+          if (!await _waitOrStop(retryDelay)) return;
           attempt++;
           continue;
         }
@@ -406,6 +429,15 @@ class _StudioHomePageState extends State<StudioHomePage> {
                   : const Icon(Icons.auto_awesome),
               label: Text(_isPreparing ? t('در حال ساخت...', 'Generating...') : t('ساخت ویدئو با هوش مصنوعی', 'Generate AI video')),
             ),
+            if (_isPreparing) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _stopAttempts,
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: Text(t('توقف تکرار درخواست‌ها', 'Stop retries')),
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+              ),
+            ],
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(_status, textAlign: TextAlign.center),
