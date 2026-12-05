@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const _apiBase = 'https://ai-ad-studio-api1.hzzd9go9rp.workers.dev';
+const _statusBase = 'https://agnes-proxy-production-41dfe28f.up.railway.app';
 
 void main() => runApp(const AIAdStudioApp());
 
@@ -192,10 +193,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
         if (!await _waitOrStop(const Duration(seconds: 5))) break;
 
-        // The deployed Cloudflare Worker still expects this compatibility parameter;
-        // the Magic Hour proxy itself ignores it and looks up the project ID.
         final statusResponse = await http.get(
-          Uri.parse('$_apiBase/agnesapi?video_id=${Uri.encodeQueryComponent(videoId)}&model_name=agnes-video-2.5-flash'),
+          Uri.parse('$_statusBase/v1/tasks/${Uri.encodeComponent(videoId)}'),
         ).timeout(const Duration(seconds: 45));
 
         if (!mounted || _stopRequested) break;
