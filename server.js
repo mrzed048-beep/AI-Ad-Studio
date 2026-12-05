@@ -1,9 +1,11 @@
 import http from "node:http";
 
 const PORT = Number(process.env.PORT || 3000);
-const UPSTREAM = "https://apihub.agnes-ai.com";
-const MODEL = "agnes-video-2.5-flash";
-const MAX_BODY = 5_000_000;
+const RUNWAY_API = "https://api.dev.runwayml.com";
+const RUNWAY_VERSION = "2024-11-06";
+const DEFAULT_MODEL = process.env.RUNWAY_MODEL || "seedance2_5";
+const MAX_BODY = 7_000_000;
+const MAX_DATA_URI = 5_242_880;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,6 +36,19 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function runwayHeaders(apiKey, json = false) {
+  return {
+    "Authorization": `Bearer ${apiKey}`,
+    "X-Runway-Version": RUNWAY_VERSION,
+    ...(json ? { "Content-Type": "application/json" } : {})
+  };
+}
+
+function runwayErrorPayload(data, status) {
+  const message = data?.error?.message || data?.message || data?.error || `Runway API error (HTTP ${status})`;
+  return { error: { code: data?.error?.code || data?.code || "RUNWAY_REQUEST_FAILED", message } };
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204, corsHeaders);
@@ -45,108 +60,164 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/") {
     return sendJson(res, 200, {
       status: "ok",
-      service: "AI Ad Studio Agnes Proxy",
+      service: "AI Ad Studio Runway Proxy",
+      provider: "Runway",
       endpoints: {
         create: "POST /v1/videos",
-        status: "GET /agnesapi?video_id=...&model_name=agnes-video-2.5-flash"
+        status: "GET /agnesapi?video_id=<task_id>"
+      },
+      configured: Boolean(process.env.RUNWAYML_API_SECRET)
+    });
+  }
+
+  const apiKey = process.env.RUNWAYML_API_SECRET;
+  if (!apiKey) {
+    return sendJson(res, 503, {
+      error: {
+        code: "RUNWAY_API_KEY_MISSING",
+        message: "Runway API key is not configured. Add RUNWAYML_API_SECRET to Railway service variables."
       }
     });
   }
 
-  let upstreamUrl;
   if (req.method === "POST" && url.pathname === "/v1/videos") {
     const length = Number(req.headers["content-length"] || 0);
     if (length > MAX_BODY) return sendJson(res, 413, { error: "Request too large" });
-    upstreamUrl = new URL("/v1/videos", UPSTREAM);
-  } else if (req.method === "GET" && url.pathname === "/agnesapi") {
-    const videoId = url.searchParams.get("video_id");
-    const model = url.searchParams.get("model_name");
-    if (!videoId || model !== MODEL) {
-      return sendJson(res, 400, { error: "video_id and supported model_name are required" });
-    }
-    upstreamUrl = new URL("/agnesapi", UPSTREAM);
-    upstreamUrl.searchParams.set("video_id", videoId);
-    upstreamUrl.searchParams.set("model_name", model);
-  } else {
-    return sendJson(res, 404, { error: "Not found" });
-  }
 
-  const apiKey = process.env.AGNES_API_KEY;
-  if (!apiKey) return sendJson(res, 500, { error: "Server API key is not configured" });
-
-  let body;
-  if (req.method === "POST") {
+    let payload;
     try {
-      body = await readBody(req);
+      payload = JSON.parse(await readBody(req));
     } catch (error) {
       if (error.message === "BODY_TOO_LARGE") {
         req.resume();
         return sendJson(res, 413, { error: "Request too large" });
       }
-      return sendJson(res, 400, { error: "Could not read request body" });
+      return sendJson(res, 400, { error: "Invalid JSON body" });
+    }
+
+    const promptText = String(payload.prompt || "").trim();
+    if (!promptText) return sendJson(res, 400, { error: "prompt is required" });
+    if (promptText.length > 1000) {
+      return sendJson(res, 400, { error: "Runway prompt limit is 1000 characters. Shorten the ad description." });
+    }
+
+    const requestedDuration = Number.parseInt(payload.seconds, 10) || 8;
+    const duration = Math.max(4, Math.min(12, requestedDuration));
+    const ratio = payload.aspect_ratio === "9:16" ? "720:1280" : "1280:720";
+    const imageBase64 = typeof payload.first_frame === "string" ? payload.first_frame : "";
+    const model = process.env.RUNWAY_MODEL || DEFAULT_MODEL;
+
+    let endpoint;
+    let runwayPayload;
+    if (imageBase64) {
+      const promptImage = imageBase64.startsWith("data:image/")
+        ? imageBase64
+        : `data:image/jpeg;base64,${imageBase64}`;
+      if (promptImage.length > MAX_DATA_URI) {
+        return sendJson(res, 413, { error: "Image is too large for Runway. Choose a smaller photo." });
+      }
+      endpoint = "/v1/image_to_video";
+      runwayPayload = {
+        model,
+        promptImage,
+        promptText,
+        position: "first",
+        ratio,
+        duration
+      };
+    } else {
+      endpoint = "/v1/text_to_video";
+      runwayPayload = {
+        model,
+        promptText,
+        ratio,
+        duration
+      };
     }
 
     try {
-      const payload = JSON.parse(body);
-      if (payload.model !== MODEL) return sendJson(res, 400, { error: "Unsupported model" });
-      if (payload.size !== "720P") return sendJson(res, 400, { error: "size must be 720P" });
-      if (!["text", "keyframe", "reference"].includes(payload.mode)) {
-        return sendJson(res, 400, { error: "Invalid mode" });
+      const upstream = await fetch(`${RUNWAY_API}${endpoint}`, {
+        method: "POST",
+        headers: runwayHeaders(apiKey, true),
+        body: JSON.stringify(runwayPayload)
+      });
+      const text = await upstream.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 1000) }; }
+
+      if (!upstream.ok) {
+        console.error("runway_create_error", JSON.stringify({
+          status: upstream.status,
+          code: data?.error?.code || data?.code || null,
+          message: data?.error?.message || data?.message || "Runway request failed"
+        }));
+        return sendJson(res, upstream.status, runwayErrorPayload(data, upstream.status), {
+          ...(upstream.headers.get("retry-after") ? { "Retry-After": upstream.headers.get("retry-after") } : {})
+        });
       }
-      if (typeof payload.prompt !== "string" || !payload.prompt.trim() || payload.prompt.length > 5000) {
-        return sendJson(res, 400, { error: "prompt is required and must be 5000 characters or fewer" });
-      }
-      if (payload.mode === "keyframe" && !payload.first_frame && !payload.last_frame) {
-        return sendJson(res, 400, { error: "keyframe mode requires first_frame or last_frame" });
-      }
-      if (payload.mode === "reference" &&
-          !((Array.isArray(payload.images) && payload.images.length) ||
-            (Array.isArray(payload.audios) && payload.audios.length))) {
-        return sendJson(res, 400, { error: "reference mode requires images or audios" });
-      }
-    } catch {
-      return sendJson(res, 400, { error: "Invalid JSON body" });
+
+      if (!data.id) return sendJson(res, 502, { error: "Runway did not return a task ID" });
+      return sendJson(res, 200, {
+        video_id: data.id,
+        id: data.id,
+        task_id: data.id,
+        provider: "runway",
+        status: data.status || "PENDING"
+      });
+    } catch (error) {
+      console.error("runway_create_network_error", String(error).slice(0, 300));
+      return sendJson(res, 502, { error: "Could not reach Runway API" });
     }
   }
 
-  try {
-    const headers = { "Authorization": `Bearer ${apiKey}` };
-    if (req.method === "POST") headers["Content-Type"] = "application/json";
-
-    const upstreamResponse = await fetch(upstreamUrl, {
-      method: req.method,
-      headers,
-      body: req.method === "POST" ? body : undefined
-    });
-
-    const responseHeaders = {
-      ...corsHeaders,
-      "Content-Type": upstreamResponse.headers.get("content-type") || "application/json",
-      "Cache-Control": "no-store"
-    };
-    const retryAfter = upstreamResponse.headers.get("retry-after");
-    if (retryAfter) responseHeaders["Retry-After"] = retryAfter;
-
-    const responseBody = Buffer.from(await upstreamResponse.arrayBuffer());
-    if (upstreamResponse.status >= 400) {
-      const preview = responseBody.toString("utf8").slice(0, 300).replace(/[\\r\\n\\t]+/g, " ");
-      console.error("agnes_upstream_error", JSON.stringify({
-        method: req.method,
-        status: upstreamResponse.status,
-        contentType: upstreamResponse.headers.get("content-type") || "",
-        retryAfter: retryAfter || null,
-        requestId: upstreamResponse.headers.get("cf-ray") || upstreamResponse.headers.get("x-request-id") || null,
-        bodyLength: responseBody.length,
-        bodyPreview: preview
-      }));
+  if (req.method === "GET" && (url.pathname === "/agnesapi" || url.pathname.startsWith("/v1/tasks/"))) {
+    const taskId = url.pathname.startsWith("/v1/tasks/")
+      ? decodeURIComponent(url.pathname.slice("/v1/tasks/".length))
+      : url.searchParams.get("video_id");
+    if (!taskId || !/^[a-zA-Z0-9-]{8,100}$/.test(taskId)) {
+      return sendJson(res, 400, { error: "A valid video_id is required" });
     }
-    res.writeHead(upstreamResponse.status, responseHeaders);
-    res.end(responseBody);
-  } catch {
-    return sendJson(res, 502, { error: "Could not reach Agnes AI" });
+
+    try {
+      const upstream = await fetch(`${RUNWAY_API}/v1/tasks/${encodeURIComponent(taskId)}`, {
+        method: "GET",
+        headers: runwayHeaders(apiKey)
+      });
+      const text = await upstream.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 1000) }; }
+
+      if (!upstream.ok) {
+        return sendJson(res, upstream.status, runwayErrorPayload(data, upstream.status), {
+          ...(upstream.headers.get("retry-after") ? { "Retry-After": upstream.headers.get("retry-after") } : {})
+        });
+      }
+
+      const status = String(data.status || "").toUpperCase();
+      const outputUrl = Array.isArray(data.output) ? data.output.find(item => typeof item === "string") : null;
+      const normalizedStatus =
+        status === "SUCCEEDED" ? "completed" :
+        status === "FAILED" || status === "CANCELED" || status === "CANCELLED" ? "failed" :
+        "processing";
+
+      return sendJson(res, 200, {
+        video_id: data.id || taskId,
+        status: normalizedStatus,
+        url: outputUrl,
+        video_url: outputUrl,
+        error: data.failure || data.error || (normalizedStatus === "failed" ? "Runway task failed" : null),
+        provider: "runway",
+        progress: data.progress
+      });
+    } catch (error) {
+      console.error("runway_status_network_error", String(error).slice(0, 300));
+      return sendJson(res, 502, { error: "Could not reach Runway API" });
+    }
   }
+
+  return sendJson(res, 404, { error: "Not found" });
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`AI Ad Studio proxy listening on port ${PORT}`);
+  console.log(`AI Ad Studio Runway proxy listening on port ${PORT}`);
 });
