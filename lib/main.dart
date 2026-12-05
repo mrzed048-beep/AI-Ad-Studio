@@ -109,7 +109,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
           ).timeout(const Duration(seconds: 60));
         } catch (e) {
           retry++;
-          for (var remaining = 20; remaining > 0; remaining--) {
+          const retryDelay = Duration(seconds: 5);
+          for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
             if (!mounted) return;
             setState(() => _status = t(
               'ارتباط با سرور برقرار نشد؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
@@ -129,14 +130,16 @@ class _StudioHomePageState extends State<StudioHomePage> {
         }
 
         retry++;
-        for (var remaining = 20; remaining > 0; remaining--) {
+        final retryDelay = _retryDelay(createResponse);
+        for (var remaining = retryDelay.inSeconds; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
-            'صف ساخت ویدئو شلوغ است؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
-            'Video queue is busy; retry #$retry in $remaining seconds',
+            'سرور درخواست کرده صبر کنیم؛ تلاش شماره $retry تا $remaining ثانیه دیگر',
+            'Server requested a wait; retry #$retry in $remaining seconds',
           ));
           await Future.delayed(const Duration(seconds: 1));
         }
+        if (retryDelay.inSeconds == 0) await Future.delayed(retryDelay);
       }
 
       final videoId = (createData['video_id'] ?? createData['id'] ?? createData['task_id'])?.toString();
@@ -156,11 +159,12 @@ class _StudioHomePageState extends State<StudioHomePage> {
         final pollData = _decodeApiResponse(pollResponse);
         if (pollResponse.statusCode == 1015 ||
             pollData['_cloudflare_1015'] == true) {
+          final retryDelay = _retryDelay(pollResponse);
           if (mounted) setState(() => _status = t(
-            'محدودیت موقت Cloudflare؛ ۲۰ ثانیه دیگر دوباره بررسی می‌کنم.',
-            'Temporary Cloudflare limit; checking again in 20 seconds.',
+            'محدودیت موقت سرور؛ ${retryDelay.inSeconds} ثانیه دیگر دوباره بررسی می‌کنم.',
+            'Temporary server limit; checking again in ${retryDelay.inSeconds} seconds.',
           ));
-          await Future.delayed(const Duration(seconds: 20));
+          await Future.delayed(retryDelay);
           attempt++;
           continue;
         }
@@ -185,6 +189,20 @@ class _StudioHomePageState extends State<StudioHomePage> {
       }
     } finally {
       if (mounted) setState(() => _isPreparing = false);
+    }
+  }
+
+  Duration _retryDelay(http.Response response) {
+    final value = response.headers['retry-after']?.trim();
+    if (value == null || value.isEmpty) return const Duration(seconds: 5);
+    final seconds = int.tryParse(value);
+    if (seconds != null) return Duration(seconds: seconds < 0 ? 0 : seconds);
+    try {
+      final retryAt = HttpDate.parse(value);
+      final difference = retryAt.difference(DateTime.now().toUtc());
+      return difference.isNegative ? Duration.zero : difference;
+    } catch (_) {
+      return const Duration(seconds: 5);
     }
   }
 
