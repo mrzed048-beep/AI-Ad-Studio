@@ -115,7 +115,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           throw Exception(_apiError(createData, createResponse.statusCode));
         }
 
-        final waitSeconds = 20 * ((retry % 3) + 1);
+        final waitSeconds = 20;
         for (var remaining = waitSeconds; remaining > 0; remaining--) {
           if (!mounted) return;
           setState(() => _status = t(
