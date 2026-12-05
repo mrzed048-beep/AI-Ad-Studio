@@ -1,11 +1,11 @@
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 
 const PORT = Number(process.env.PORT || 3000);
-const RUNWAY_API = "https://api.dev.runwayml.com";
-const RUNWAY_VERSION = "2024-11-06";
-const DEFAULT_MODEL = process.env.RUNWAY_MODEL || "seedance2_5";
+const API_BASE = "https://api.magichour.ai";
+const DEFAULT_MODEL = process.env.MAGIC_HOUR_MODEL || "ltx-2.5";
 const MAX_BODY = 7_000_000;
-const MAX_DATA_URI = 5_242_880;
+const MAX_IMAGE_BYTES = 5_242_880;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,17 +36,48 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function runwayHeaders(apiKey, json = false) {
+function apiHeaders(apiKey, json = false) {
   return {
     "Authorization": `Bearer ${apiKey}`,
-    "X-Runway-Version": RUNWAY_VERSION,
     ...(json ? { "Content-Type": "application/json" } : {})
   };
 }
 
-function runwayErrorPayload(data, status) {
-  const message = data?.error?.message || data?.message || data?.error || `Runway API error (HTTP ${status})`;
-  return { error: { code: data?.error?.code || data?.code || "RUNWAY_REQUEST_FAILED", message } };
+async function readUpstream(response) {
+  const raw = await response.text();
+  try { return JSON.parse(raw); }
+  catch { return { message: raw.slice(0, 1000) }; }
+}
+
+function upstreamError(data, status) {
+  return {
+    error: {
+      code: data?.code || "MAGIC_HOUR_REQUEST_FAILED",
+      message: data?.message || `Magic Hour API error (HTTP ${status})`,
+      ...(data?.credits_available !== undefined ? { credits_available: data.credits_available } : {}),
+      ...(data?.credits_required !== undefined ? { credits_required: data.credits_required } : {})
+    }
+  };
+}
+
+function parseImageData(value) {
+  if (typeof value !== "string" || !value) return null;
+  const match = value.match(/^data:(image\/(?:png|jpeg|jpg|webp|heic|heif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) {
+    const cleaned = value.replace(/\s/g, "");
+    if (!/^[A-Za-z0-9+/=]+$/.test(cleaned)) throw new Error("INVALID_IMAGE_DATA");
+    return { mime: "image/jpeg", extension: "jpg", buffer: Buffer.from(cleaned, "base64") };
+  }
+  const mime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const extension = mime.split("/")[1] === "jpeg" ? "jpg" : mime.split("/")[1];
+  return { mime, extension, buffer: Buffer.from(match[2].replace(/\s/g, ""), "base64") };
+}
+
+async function magicRequest(path, apiKey, options = {}) {
+  return fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: { ...apiHeaders(apiKey, Boolean(options.body)), ...(options.headers || {}) }
+  });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -60,30 +91,27 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/") {
     return sendJson(res, 200, {
       status: "ok",
-      service: "AI Ad Studio Runway Proxy",
-      provider: "Runway",
+      service: "AI Ad Studio Magic Hour Proxy",
+      provider: "Magic Hour",
       endpoints: {
         create: "POST /v1/videos",
-        status: "GET /agnesapi?video_id=<task_id>"
+        status: "GET /agnesapi?video_id=<project_id>"
       },
-      configured: Boolean(process.env.RUNWAYML_API_SECRET)
+      configured: Boolean(process.env.MAGIC_HOUR_API_KEY)
     });
   }
 
-  const apiKey = process.env.RUNWAYML_API_SECRET;
+  const apiKey = process.env.MAGIC_HOUR_API_KEY;
   if (!apiKey) {
     return sendJson(res, 503, {
       error: {
-        code: "RUNWAY_API_KEY_MISSING",
-        message: "Runway API key is not configured. Add RUNWAYML_API_SECRET to Railway service variables."
+        code: "MAGIC_HOUR_API_KEY_MISSING",
+        message: "Add MAGIC_HOUR_API_KEY to Railway service variables."
       }
     });
   }
 
   if (req.method === "POST" && url.pathname === "/v1/videos") {
-    const length = Number(req.headers["content-length"] || 0);
-    if (length > MAX_BODY) return sendJson(res, 413, { error: "Request too large" });
-
     let payload;
     try {
       payload = JSON.parse(await readBody(req));
@@ -95,123 +123,134 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: "Invalid JSON body" });
     }
 
-    const promptText = String(payload.prompt || "").trim();
-    if (!promptText) return sendJson(res, 400, { error: "prompt is required" });
-    if (promptText.length > 1000) {
-      return sendJson(res, 400, { error: "Runway prompt limit is 1000 characters. Shorten the ad description." });
+    const prompt = String(payload.prompt || "").trim();
+    if (!prompt) return sendJson(res, 400, { error: "prompt is required" });
+    if (prompt.length > 2000) return sendJson(res, 400, { error: "Prompt is too long (maximum 2000 characters)." });
+
+    let image;
+    try {
+      image = parseImageData(payload.first_frame);
+    } catch {
+      return sendJson(res, 400, { error: "Invalid image data. Please select the image again." });
     }
 
-    const requestedDuration = Number.parseInt(payload.seconds, 10) || 8;
-    const duration = Math.max(4, Math.min(12, requestedDuration));
-    const ratio = payload.aspect_ratio === "9:16" ? "720:1280" : "1280:720";
-    const imageBase64 = typeof payload.first_frame === "string" ? payload.first_frame : "";
-    const model = process.env.RUNWAY_MODEL || DEFAULT_MODEL;
-
-    let endpoint;
-    let runwayPayload;
-    if (imageBase64) {
-      const promptImage = imageBase64.startsWith("data:image/")
-        ? imageBase64
-        : `data:image/jpeg;base64,${imageBase64}`;
-      if (promptImage.length > MAX_DATA_URI) {
-        return sendJson(res, 413, { error: "Image is too large for Runway. Choose a smaller photo." });
-      }
-      endpoint = "/v1/image_to_video";
-      runwayPayload = {
-        model,
-        promptImage,
-        promptText,
-        position: "first",
-        ratio,
-        duration
-      };
-    } else {
-      endpoint = "/v1/text_to_video";
-      runwayPayload = {
-        model,
-        promptText,
-        ratio,
-        duration
-      };
+    if (!image) {
+      return sendJson(res, 400, {
+        error: {
+          code: "IMAGE_REQUIRED",
+          message: "Magic Hour integration currently requires a source image. Please select an image."
+        }
+      });
     }
+    if (!image.buffer.length || image.buffer.length > MAX_IMAGE_BYTES) {
+      return sendJson(res, 413, { error: "Image must be smaller than 5 MB. Choose a smaller photo." });
+    }
+
+    const requestedDuration = Number.parseInt(payload.seconds, 10) || 5;
+    const duration = Math.max(1, Math.min(10, requestedDuration));
+    const model = process.env.MAGIC_HOUR_MODEL || DEFAULT_MODEL;
 
     try {
-      const upstream = await fetch(`${RUNWAY_API}${endpoint}`, {
+      // Obtain a temporary upload URL, then upload the selected image to Magic Hour storage.
+      const uploadResponse = await magicRequest("/v1/files/upload-urls", apiKey, {
         method: "POST",
-        headers: runwayHeaders(apiKey, true),
-        body: JSON.stringify(runwayPayload)
+        body: JSON.stringify({ items: [{ type: "image", extension: image.extension }] })
       });
-      const text = await upstream.text();
-      let data;
-      try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 1000) }; }
-
-      if (!upstream.ok) {
-        console.error("runway_create_error", JSON.stringify({
-          status: upstream.status,
-          code: data?.error?.code || data?.code || null,
-          message: data?.error?.message || data?.message || "Runway request failed"
-        }));
-        return sendJson(res, upstream.status, runwayErrorPayload(data, upstream.status), {
-          ...(upstream.headers.get("retry-after") ? { "Retry-After": upstream.headers.get("retry-after") } : {})
-        });
+      const uploadData = await readUpstream(uploadResponse);
+      if (!uploadResponse.ok) {
+        return sendJson(res, uploadResponse.status, upstreamError(uploadData, uploadResponse.status));
+      }
+      const uploadItem = uploadData?.items?.[0];
+      if (!uploadItem?.upload_url || !uploadItem?.file_path) {
+        return sendJson(res, 502, { error: "Magic Hour did not return an image upload URL." });
       }
 
-      if (!data.id) return sendJson(res, 502, { error: "Runway did not return a task ID" });
+      const putResponse = await fetch(uploadItem.upload_url, {
+        method: "PUT",
+        headers: { "Content-Type": image.mime },
+        body: image.buffer
+      });
+      if (!putResponse.ok) {
+        return sendJson(res, 502, { error: "Could not upload the selected image to Magic Hour." });
+      }
+
+      // This is the billable generation request. A unique idempotency key prevents duplicate charges on retries.
+      const createResponse = await magicRequest("/v1/image-to-video", apiKey, {
+        method: "POST",
+        headers: { "Idempotency-Key": randomUUID() },
+        body: JSON.stringify({
+          name: String(payload.title || "AI Ad Studio video").slice(0, 120),
+          end_seconds: duration,
+          model,
+          resolution: "480p",
+          audio: false,
+          style: { prompt },
+          assets: { image_file_path: uploadItem.file_path }
+        })
+      });
+      const createData = await readUpstream(createResponse);
+      if (!createResponse.ok) {
+        console.error("magic_hour_create_error", JSON.stringify({
+          status: createResponse.status,
+          code: createData?.code || null,
+          message: createData?.message || "Magic Hour request failed"
+        }));
+        return sendJson(res, createResponse.status, upstreamError(createData, createResponse.status), {
+          ...(createResponse.headers.get("retry-after") ? { "Retry-After": createResponse.headers.get("retry-after") } : {})
+        });
+      }
+      if (!createData.id) return sendJson(res, 502, { error: "Magic Hour did not return a project ID." });
+
       return sendJson(res, 200, {
-        video_id: data.id,
-        id: data.id,
-        task_id: data.id,
-        provider: "runway",
-        status: data.status || "PENDING"
+        video_id: createData.id,
+        id: createData.id,
+        task_id: createData.id,
+        provider: "magic-hour",
+        status: "queued",
+        credits_charged: createData.credits_charged ?? null
       });
     } catch (error) {
-      console.error("runway_create_network_error", String(error).slice(0, 300));
-      return sendJson(res, 502, { error: "Could not reach Runway API" });
+      console.error("magic_hour_create_network_error", String(error).slice(0, 300));
+      return sendJson(res, 502, { error: "Could not reach Magic Hour API." });
     }
   }
 
   if (req.method === "GET" && (url.pathname === "/agnesapi" || url.pathname.startsWith("/v1/tasks/"))) {
-    const taskId = url.pathname.startsWith("/v1/tasks/")
+    const projectId = url.pathname.startsWith("/v1/tasks/")
       ? decodeURIComponent(url.pathname.slice("/v1/tasks/".length))
       : url.searchParams.get("video_id");
-    if (!taskId || !/^[a-zA-Z0-9-]{8,100}$/.test(taskId)) {
-      return sendJson(res, 400, { error: "A valid video_id is required" });
+    if (!projectId || !/^[a-zA-Z0-9_-]{6,120}$/.test(projectId)) {
+      return sendJson(res, 400, { error: "A valid video_id is required." });
     }
 
     try {
-      const upstream = await fetch(`${RUNWAY_API}/v1/tasks/${encodeURIComponent(taskId)}`, {
-        method: "GET",
-        headers: runwayHeaders(apiKey)
-      });
-      const text = await upstream.text();
-      let data;
-      try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 1000) }; }
-
-      if (!upstream.ok) {
-        return sendJson(res, upstream.status, runwayErrorPayload(data, upstream.status), {
-          ...(upstream.headers.get("retry-after") ? { "Retry-After": upstream.headers.get("retry-after") } : {})
+      const statusResponse = await magicRequest(`/v1/video-projects/${encodeURIComponent(projectId)}`, apiKey);
+      const data = await readUpstream(statusResponse);
+      if (!statusResponse.ok) {
+        return sendJson(res, statusResponse.status, upstreamError(data, statusResponse.status), {
+          ...(statusResponse.headers.get("retry-after") ? { "Retry-After": statusResponse.headers.get("retry-after") } : {})
         });
       }
 
-      const status = String(data.status || "").toUpperCase();
-      const outputUrl = Array.isArray(data.output) ? data.output.find(item => typeof item === "string") : null;
+      const rawStatus = String(data.status || "").toLowerCase();
       const normalizedStatus =
-        status === "SUCCEEDED" ? "completed" :
-        status === "FAILED" || status === "CANCELED" || status === "CANCELLED" ? "failed" :
+        rawStatus === "complete" ? "completed" :
+        rawStatus === "error" || rawStatus === "canceled" ? "failed" :
         "processing";
+      const outputUrl = Array.isArray(data.downloads) ? data.downloads.find(item => item && typeof item.url === "string")?.url : null;
 
       return sendJson(res, 200, {
-        video_id: data.id || taskId,
+        video_id: data.id || projectId,
         status: normalizedStatus,
         url: outputUrl,
         video_url: outputUrl,
-        error: data.failure || data.error || (normalizedStatus === "failed" ? "Runway task failed" : null),
-        provider: "runway",
-        progress: data.progress
+        error: data.error || (normalizedStatus === "failed" ? "Magic Hour video generation failed." : null),
+        provider: "magic-hour",
+        credits_charged: data.credits_charged ?? null
       });
     } catch (error) {
-      console.error("runway_status_network_error", String(error).slice(0, 300));
-      return sendJson(res, 502, { error: "Could not reach Runway API" });
+      console.error("magic_hour_status_network_error", String(error).slice(0, 300));
+      return sendJson(res, 502, { error: "Could not reach Magic Hour API." });
     }
   }
 
@@ -219,5 +258,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`AI Ad Studio Runway proxy listening on port ${PORT}`);
+  console.log(`AI Ad Studio Magic Hour proxy listening on port ${PORT}`);
 });
