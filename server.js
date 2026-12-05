@@ -128,6 +128,18 @@ const server = http.createServer(async (req, res) => {
     if (retryAfter) responseHeaders["Retry-After"] = retryAfter;
 
     const responseBody = Buffer.from(await upstreamResponse.arrayBuffer());
+    if (upstreamResponse.status >= 400) {
+      const preview = responseBody.toString("utf8").slice(0, 300).replace(/[\\r\\n\\t]+/g, " ");
+      console.error("agnes_upstream_error", JSON.stringify({
+        method: req.method,
+        status: upstreamResponse.status,
+        contentType: upstreamResponse.headers.get("content-type") || "",
+        retryAfter: retryAfter || null,
+        requestId: upstreamResponse.headers.get("cf-ray") || upstreamResponse.headers.get("x-request-id") || null,
+        bodyLength: responseBody.length,
+        bodyPreview: preview
+      }));
+    }
     res.writeHead(upstreamResponse.status, responseHeaders);
     res.end(responseBody);
   } catch {
